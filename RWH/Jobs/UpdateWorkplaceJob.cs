@@ -58,6 +58,9 @@ namespace RealisticWorkplacesAndHouseholds.Jobs
     {
         public EntityTypeHandle EntityTypeHandle;
         public EntityCommandBuffer.ParallelWriter ecb;
+#if RWH_ABC_DIAGNOSTICS
+        public RealisticWorkplacesAndHouseholds.Systems.ABCDiagnosticWriter Diagnostic;
+#endif
         [ReadOnly]
         public ComponentLookup<RealisticWorkplacesAndHouseholds.Components.UsableFootprintFactor> UffLookup;
 
@@ -185,7 +188,13 @@ namespace RealisticWorkplacesAndHouseholds.Jobs
                 // target whose renters receive the matching WorkProvider override.
                 if (ABCWorkplaceOverrideLookup.HasComponent(prefab1Entity) ||
                     ABCWorkplaceOverrideLookup.HasComponent(prefab2Entity))
+                {
+#if RWH_ABC_DIAGNOSTICS
+                    Diagnostic.Record(prefab1Entity, entity, 4, workProvider.m_MaxWorkers, workProvider.m_MaxWorkers, reset, true);
+                    Diagnostic.Record(prefab2Entity, entity, 4, workProvider.m_MaxWorkers, workProvider.m_MaxWorkers, reset, true);
+#endif
                     continue;
+                }
 
                 bool hasSpawnableBuildingData = SpawnableBuildingDataLookup.TryGetComponent(prefab2Entity, out var spawnBuildingData);
                 bool hasBuildingPropertyData = BuildingPropertyDataLookup.TryGetComponent(prefab2Entity, out var buildingPropertyData);
@@ -307,6 +316,10 @@ namespace RealisticWorkplacesAndHouseholds.Jobs
                 if (new_workers != original_workers)
                 {
                     workProvider.m_MaxWorkers = new_workers;
+#if RWH_ABC_DIAGNOSTICS
+                    Diagnostic.Record(prefab1Entity, entity, 2, original_workers, new_workers, reset, false);
+                    Diagnostic.Record(prefab2Entity, entity, 2, original_workers, new_workers, reset, false);
+#endif
                     workProviderArr[i] = workProvider;
 
                     float factor = (original_workers > 0) ? new_workers / (float)original_workers : 1f;
@@ -327,6 +340,9 @@ namespace RealisticWorkplacesAndHouseholds.Jobs
                     
                     if (hasWorkplaceData)
                     {
+#if RWH_ABC_DIAGNOSTICS
+                        Diagnostic.Record(prefab1Entity, entity, 5, workplaceData.m_MaxWorkers, (int)(workplaceData.m_MaxWorkers * factor), reset, false);
+#endif
                         workplaceData.m_MaxWorkers = (int)(workplaceData.m_MaxWorkers * factor);
                         ecb.SetComponent(unfilteredChunkIndex, prefab1Entity, workplaceData);
                     }

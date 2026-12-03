@@ -257,7 +257,7 @@ public partial class RWHBuildingUpkeepSystem : GameSystemBase
             m_ZoneLevelUpResourceDataBufs = InternalCompilerInterface.GetBufferLookup<ZoneLevelUpResourceData>(ref this.__TypeHandle.__Game_Prefabs_ZoneLevelUpResourceData_RO_BufferLookup, ref this.CheckedStateRef),
             m_BuildingPropertyDatas = InternalCompilerInterface.GetComponentLookup<BuildingPropertyData>(ref this.__TypeHandle.__Game_Prefabs_BuildingPropertyData_RO_ComponentLookup, ref this.CheckedStateRef),
             m_CityModifierBufs = InternalCompilerInterface.GetBufferLookup<CityModifier>(ref this.__TypeHandle.__Game_City_CityModifier_RO_BufferLookup, ref this.CheckedStateRef),
-            m_SignatureDatas = InternalCompilerInterface.GetComponentLookup<SignatureBuildingData>(ref this.__TypeHandle.__Game_Prefabs_SignatureBuildingData_RO_ComponentLookup, ref this.CheckedStateRef),
+            m_PlaceableZonedDatas = InternalCompilerInterface.GetComponentLookup<PlaceableZonedBuildingData>(ref this.__TypeHandle.__Game_Prefabs_PlaceableZonedBuildingData_RO_ComponentLookup, ref this.CheckedStateRef),
             m_Abandoned = InternalCompilerInterface.GetComponentLookup<Abandoned>(ref this.__TypeHandle.__Game_Buildings_Abandoned_RO_ComponentLookup, ref this.CheckedStateRef),
             m_Destroyed = InternalCompilerInterface.GetComponentLookup<Destroyed>(ref this.__TypeHandle.__Game_Common_Destroyed_RO_ComponentLookup, ref this.CheckedStateRef),
             m_SpawnableBuildingDatas = InternalCompilerInterface.GetComponentLookup<SpawnableBuildingData>(ref this.__TypeHandle.__Game_Prefabs_SpawnableBuildingData_RO_ComponentLookup, ref this.CheckedStateRef),
@@ -626,7 +626,7 @@ public partial class RWHBuildingUpkeepSystem : GameSystemBase
         [ReadOnly]
         public ComponentLookup<Destroyed> m_Destroyed;
         [ReadOnly]
-        public ComponentLookup<SignatureBuildingData> m_SignatureDatas;
+        public ComponentLookup<PlaceableZonedBuildingData> m_PlaceableZonedDatas;
         [ReadOnly]
         public ComponentLookup<Household> m_Households;
         [ReadOnly]
@@ -859,7 +859,7 @@ public partial class RWHBuildingUpkeepSystem : GameSystemBase
                     // ISSUE: reference to a compiler-generated field
                     // ISSUE: reference to a compiler-generated field
                     // ISSUE: reference to a compiler-generated field
-                    if ((this.m_Abandoned.HasComponent(nativeArray1[index1]) ? 0 : (!this.m_Destroyed.HasComponent(nativeArray1[index1]) ? 1 : 0)) != 0 && nativeArray2[index1].m_Condition <= -abandonCost && !this.m_SignatureDatas.HasComponent(prefab))
+                    if ((this.m_Abandoned.HasComponent(nativeArray1[index1]) ? 0 : (!this.m_Destroyed.HasComponent(nativeArray1[index1]) ? 1 : 0)) != 0 && nativeArray2[index1].m_Condition <= -abandonCost && !this.m_PlaceableZonedDatas.HasComponent(prefab))
                     {
                         Building currentBuilding;
                         if (this.m_Buildings.TryGetComponent(entity, out currentBuilding) && (currentBuilding.m_Flags & Game.Buildings.BuildingFlags.Historical) != Game.Buildings.BuildingFlags.None)
@@ -1483,7 +1483,7 @@ public partial class RWHBuildingUpkeepSystem : GameSystemBase
         [ReadOnly]
         public BufferLookup<CityModifier> __Game_City_CityModifier_RO_BufferLookup;
         [ReadOnly]
-        public ComponentLookup<SignatureBuildingData> __Game_Prefabs_SignatureBuildingData_RO_ComponentLookup;
+        public ComponentLookup<PlaceableZonedBuildingData> __Game_Prefabs_PlaceableZonedBuildingData_RO_ComponentLookup;
         [ReadOnly]
         public ComponentLookup<Abandoned> __Game_Buildings_Abandoned_RO_ComponentLookup;
         [ReadOnly]
@@ -1574,7 +1574,7 @@ public partial class RWHBuildingUpkeepSystem : GameSystemBase
             // ISSUE: reference to a compiler-generated field
             this.__Game_City_CityModifier_RO_BufferLookup = state.GetBufferLookup<CityModifier>(true);
             // ISSUE: reference to a compiler-generated field
-            this.__Game_Prefabs_SignatureBuildingData_RO_ComponentLookup = state.GetComponentLookup<SignatureBuildingData>(true);
+            this.__Game_Prefabs_PlaceableZonedBuildingData_RO_ComponentLookup = state.GetComponentLookup<PlaceableZonedBuildingData>(true);
             // ISSUE: reference to a compiler-generated field
             this.__Game_Buildings_Abandoned_RO_ComponentLookup = state.GetComponentLookup<Abandoned>(true);
             // ISSUE: reference to a compiler-generated field

@@ -83,7 +83,7 @@ public partial class RWHBudgetApplySystem : GameSystemBase
         {
             int num = 0;
             StatisticsEvent statisticsEvent1;
-            for (int source = 0; source < 15; ++source)
+            for (int source = 0; source < (int)ExpenseSource.Count; ++source)
             {
                 ExpenseSource expenseSource = (ExpenseSource)source;
                 int expense = CityServiceBudgetSystem.GetExpense((ExpenseSource)source, this.m_Expenses);
@@ -96,7 +96,7 @@ public partial class RWHBudgetApplySystem : GameSystemBase
                 StatisticsEvent statisticsEvent2 = statisticsEvent1;
                 local.Enqueue(statisticsEvent2);
             }
-            for (int source = 0; source < 14; ++source)
+            for (int source = 0; source < (int)IncomeSource.Count; ++source)
             {
                 IncomeSource incomeSource = (IncomeSource)source;
                 int income = CityServiceBudgetSystem.GetIncome((IncomeSource)source, this.m_Income);

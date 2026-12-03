@@ -53,7 +53,12 @@ namespace RealisticWorkplacesAndHouseholds.Systems
         protected override void OnGameLoadingComplete(Purpose purpose, GameMode mode)
         {
             base.OnGameLoadingComplete(purpose, mode);
+
+            if (Mod.m_Setting.disable_cityservices_calculations) return;
             UpdateCityServices();
+            // Load callbacks run outside SystemBase's normal dependency publication.
+            // Finish borrowed chunk writes before another callback can change archetypes.
+            Dependency.Complete();
             //Mod.log.Info("City Services Work Provider calculations loaded");
         }
 

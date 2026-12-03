@@ -45,6 +45,11 @@ The cases exercise:
 
 ## Limits
 
+The world double exposes the correctly named `Game.EndFrameBarrier` only and
+rejects unsupported systems; Unity's EndSimulation barrier is no longer aliased
+to it. Actual barrier registration and producer ownership are also checked
+against compiled mod/native assemblies by the suite's review contract harness.
+
 These are portable **behavioral** tests, not native Unity ECS or Burst runtime
 tests. The test doubles do not implement native archetype transitions, change
 versions, job safety checks, dependency completion semantics, enabled masks,

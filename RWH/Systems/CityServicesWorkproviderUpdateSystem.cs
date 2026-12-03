@@ -38,7 +38,12 @@ namespace RealisticWorkplacesAndHouseholds.Systems
         {
             base.OnGameLoadingComplete(purpose, mode);
             //Mod.log.Info("City Services Work Provider calculations loaded");
+
+            if (Mod.m_Setting.disable_cityservices_calculations) return;
             UpdateCityServicesWorkplace();
+            // Match the household load reset: these borrowed chunk arrays must not
+            // outlive the callback while later loading hooks perform structural changes.
+            Dependency.Complete();
         }
 
         [Preserve]

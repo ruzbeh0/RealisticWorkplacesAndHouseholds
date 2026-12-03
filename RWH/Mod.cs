@@ -30,6 +30,10 @@ namespace RealisticWorkplacesAndHouseholds
         public void OnLoad(UpdateSystem updateSystem)
         {
             log.Info(nameof(OnLoad));
+#if RWH_ABC_DIAGNOSTICS
+            World.DefaultGameObjectInjectionWorld.GetOrCreateSystemManaged<ABCDiagnosticSystem>();
+            updateSystem.UpdateAfter<ABCDiagnosticSystem>(SystemUpdatePhase.GameSimulation);
+#endif
 
             if (GameManager.instance.modManager.TryGetExecutableAsset(this, out var asset))
                 log.Info($"Current mod asset at {asset.path}");
@@ -53,6 +57,9 @@ namespace RealisticWorkplacesAndHouseholds
             AssetDatabase.global.LoadSettings(nameof(RealisticWorkplacesAndHouseholds), m_Setting, new Setting(this));
 
             m_Setting.TryLoadAssetPackFactorsFromCsv();
+#if RWH_ABC_DIAGNOSTICS
+            log.Info($"[ABC-DIAG] Settings loaded: office_sqm_per_worker={m_Setting.office_sqm_per_worker}, reduction={m_Setting.results_reduction}; settings key={nameof(RealisticWorkplacesAndHouseholds)}; asset-pack CSV={Path.Combine(DataFolder, "asset_pack_factors.csv")}");
+#endif
 
             //Harmony
             var harmony = new Harmony(harmonyID);
@@ -144,6 +151,10 @@ namespace RealisticWorkplacesAndHouseholds
 
         public void OnDispose()
         {
+#if RWH_ABC_DIAGNOSTICS
+            if (m_Setting != null)
+                log.Info($"[ABC-DIAG] Session-end settings: office_sqm_per_worker={m_Setting.office_sqm_per_worker}, reduction={m_Setting.results_reduction}");
+#endif
             log.Info(nameof(OnDispose));
         }
     }

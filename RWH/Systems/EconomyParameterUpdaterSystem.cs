@@ -12,7 +12,12 @@ namespace RealisticWorkplacesAndHouseholds.Systems
     public partial class EconomyParameterUpdaterSystem : GameSystemBase
     {
         private EntityQuery _query;
-        private Dictionary<Entity, EconomyParameterData> _baseline = new();
+        private struct ExponentOverride
+        {
+            public float Baseline;
+            public float Applied;
+        }
+        private readonly Dictionary<Entity, ExponentOverride> _baseline = new();
 
         protected override void OnCreate()
         {
@@ -27,25 +32,42 @@ namespace RealisticWorkplacesAndHouseholds.Systems
             RequireForUpdate(_query);
         }
 
+        protected override void OnGamePreload(Colossal.Serialization.Entities.Purpose purpose, GameMode mode)
+        {
+            // Mode callbacks can reset this field before or after ours. Restore
+            // only a value still owned by us, then recapture after the new load.
+            using (var prefabs = _query.ToEntityArray(Allocator.Temp))
+                foreach (var entity in prefabs)
+                {
+                    if (!_baseline.TryGetValue(entity, out var previous)) continue;
+                    var data = EntityManager.GetComponentData<EconomyParameterData>(entity);
+                    if (Math.Abs(data.m_ResidentialUpkeepLevelExponent - previous.Applied) > 0.00001f) continue;
+                    data.m_ResidentialUpkeepLevelExponent = previous.Baseline;
+                    EntityManager.SetComponentData(entity, data);
+                }
+            _baseline.Clear();
+            base.OnGamePreload(purpose, mode);
+        }
+
         protected override void OnUpdate()
         {
-            var prefabs = _query.ToEntityArray(Allocator.Temp);
+            using var prefabs = _query.ToEntityArray(Allocator.Temp);
             foreach (var e in prefabs)
             {
                 var data = EntityManager.GetComponentData<EconomyParameterData>(e);
-                if (!_baseline.TryGetValue(e, out var baseData))
+                if (!_baseline.TryGetValue(e, out var original) ||
+                    Math.Abs(data.m_ResidentialUpkeepLevelExponent - original.Applied) > 0.00001f)
                 {
-                    _baseline[e] = data;              // cache pristine baseline once
-                    baseData = data;
+                    original = new ExponentOverride { Baseline = data.m_ResidentialUpkeepLevelExponent };
                 }
 
                 // now write from the baseline every time (no compounding)
-                if (!Mod.m_Setting.disable_high_level_less_apt)
-                {
-                    int lv5 = Mod.m_Setting.residential_l5_reduction;
-                    data.m_ResidentialUpkeepLevelExponent =
-                        1f + (baseData.m_ResidentialUpkeepLevelExponent - 1f) * (100 - lv5) / 100f;
-                }
+                int lv5 = Mod.m_Setting.residential_l5_reduction;
+                data.m_ResidentialUpkeepLevelExponent = Mod.m_Setting.disable_high_level_less_apt
+                    ? original.Baseline
+                    : 1f + (original.Baseline - 1f) * (100 - lv5) / 100f;
+                original.Applied = data.m_ResidentialUpkeepLevelExponent;
+                _baseline[e] = original;
 
                 float rentK = math.max(0.01f, (100 - Mod.m_Setting.rent_discount) / 100f);
                 data.m_RentPriceBuildingZoneTypeBase.x = 0.5f * rentK;

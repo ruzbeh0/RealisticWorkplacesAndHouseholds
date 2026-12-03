@@ -201,11 +201,10 @@ namespace Unity.Entities
     }
     public class World
     {
-        public readonly Game.Simulation.EndFrameBarrier Barrier = new();
-        public readonly EndSimulationEntityCommandBufferSystem SimulationBarrier = new();
-        public T GetOrCreateSystemManaged<T>() where T : class => typeof(T) == typeof(EndSimulationEntityCommandBufferSystem) ? SimulationBarrier as T : Barrier as T;
+        public readonly Game.EndFrameBarrier Barrier = new();
+        public T GetOrCreateSystemManaged<T>() where T : class =>
+            typeof(T) == typeof(Game.EndFrameBarrier) ? Barrier as T : throw new NotSupportedException(typeof(T).FullName);
     }
-    public class EndSimulationEntityCommandBufferSystem : Game.Simulation.EndFrameBarrier { }
 }
 namespace Game
 {
@@ -272,7 +271,8 @@ namespace Game.Objects
             new(bounds.max.x - bounds.min.x, bounds.max.y - bounds.min.y, bounds.max.z - bounds.min.z);
     }
 }
-namespace Game.Simulation
+namespace Game.Simulation { }
+namespace Game
 {
     public class EndFrameBarrier
     {

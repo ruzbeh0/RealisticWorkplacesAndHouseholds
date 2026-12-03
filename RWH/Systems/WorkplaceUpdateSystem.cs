@@ -18,6 +18,7 @@ namespace RealisticWorkplacesAndHouseholds.Systems
     {
         private EntityQuery m_UpdateWorkplaceJobQuery;
         private EntityQuery m_ResetWorkplaceJobQuery;
+        private EndFrameBarrier m_EndFrameBarrier;
 
         private bool m_TriggerInitialWorkplaceUpdate = false;
 
@@ -25,6 +26,7 @@ namespace RealisticWorkplacesAndHouseholds.Systems
         protected override void OnCreate()
         {
             base.OnCreate();
+            m_EndFrameBarrier = World.GetOrCreateSystemManaged<EndFrameBarrier>();
 
             // Query: excludes already updated entities
             UpdateWorkplaceJobQuery standardQuery = new();
@@ -48,7 +50,9 @@ namespace RealisticWorkplacesAndHouseholds.Systems
             };
             m_ResetWorkplaceJobQuery = GetEntityQuery(resetQuery);
 
-            this.RequireForUpdate(m_UpdateWorkplaceJobQuery);
+            // A loaded city may already have our marker on every company.
+            // The reset pass still needs to run after settings/prefabs reload.
+            this.RequireForUpdate(m_ResetWorkplaceJobQuery);
         }
 
         protected override void OnGameLoadingComplete(Colossal.Serialization.Entities.Purpose purpose, GameMode mode)
@@ -79,6 +83,8 @@ namespace RealisticWorkplacesAndHouseholds.Systems
         private void UpdateWorkplace(bool reset)
         {
             var activeQuery = reset ? m_ResetWorkplaceJobQuery : m_UpdateWorkplaceJobQuery;
+            if (activeQuery.IsEmptyIgnoreFilter)
+                return;
 
             if (reset)
             {
@@ -89,11 +95,12 @@ namespace RealisticWorkplacesAndHouseholds.Systems
                 activeQuery.SetChangedVersionFilter(typeof(WorkProvider));
             }
 
-            var commandBufferSystem = World.GetOrCreateSystemManaged<EndSimulationEntityCommandBufferSystem>();
-
             UpdateWorkplaceJob updateZonableWorkplace = new UpdateWorkplaceJob
             {
-                ecb = commandBufferSystem.CreateCommandBuffer().AsParallelWriter(),
+#if RWH_ABC_DIAGNOSTICS
+                Diagnostic = World.GetOrCreateSystemManaged<ABCDiagnosticSystem>().GetWriter(),
+#endif
+                ecb = m_EndFrameBarrier.CreateCommandBuffer().AsParallelWriter(),
                 EntityTypeHandle = SystemAPI.GetEntityTypeHandle(),
                 PrefabRefHandle = SystemAPI.GetComponentTypeHandle<PrefabRef>(true),
                 PropertyRenterHandle = SystemAPI.GetComponentTypeHandle<PropertyRenter>(true),
@@ -132,7 +139,10 @@ namespace RealisticWorkplacesAndHouseholds.Systems
             };
 
             this.Dependency = updateZonableWorkplace.ScheduleParallel(activeQuery, this.Dependency);
-            commandBufferSystem.AddJobHandleForProducer(this.Dependency);
+            m_EndFrameBarrier.AddJobHandleForProducer(this.Dependency);
+#if RWH_ABC_DIAGNOSTICS
+            World.GetOrCreateSystemManaged<ABCDiagnosticSystem>().AddProducer(this.Dependency);
+#endif
         }
 
         protected override void OnDestroy()

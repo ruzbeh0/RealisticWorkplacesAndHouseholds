@@ -23,10 +23,11 @@ namespace RealisticWorkplacesAndHouseholds.Jobs
 
         public EntityTypeHandle EntityTypeHandle;
         const float HALLWAY_BUFFER = 1f; // 1 sq metres of space in front of the unit's door
-        const float ROOF_ALLOWANCE = 1.5f; // metres reserved for the roof of a detached low-density house
         const float MAX_ROWHOME_WIDTH = 20f; // wider row-home assets use the medium-density formula
 
-        public EntityCommandBuffer.ParallelWriter ecb;
+#if RWH_ABC_DIAGNOSTICS
+        public RealisticWorkplacesAndHouseholds.Systems.ABCDiagnosticWriter Diagnostic;
+#endif
         [ReadOnly]
         public bool reset;
         [ReadOnly]
@@ -56,6 +57,10 @@ namespace RealisticWorkplacesAndHouseholds.Jobs
         public float sqm_per_apartment_lowrent;
         [ReadOnly]
         public float residential_avg_floor_height;
+        [ReadOnly]
+        public bool enable_low_density_roof_deduction;
+        [ReadOnly]
+        public float low_density_roof_deduction;
         [ReadOnly]
         public float rowhome_apt_per_floor;
         [ReadOnly]
@@ -164,6 +169,9 @@ namespace RealisticWorkplacesAndHouseholds.Jobs
 
                             if (ABCHouseholdOverrideLookup.HasComponent(entity))
                             {
+#if RWH_ABC_DIAGNOSTICS
+                                Diagnostic.Record(entity, entity, 1, property.m_ResidentialProperties, property.m_ResidentialProperties, reset, true);
+#endif
                                 //Mod.log.Info($"[RWH] Skipping household recalculation for ABC-tagged prefab {entity.Index}");
                                 continue;
                             }
@@ -204,8 +212,8 @@ namespace RealisticWorkplacesAndHouseholds.Jobs
                                 (zonedata.m_ZoneFlags & ZoneFlags.SupportNarrow) != ZoneFlags.SupportNarrow;
                             // Row homes can have attic apartments. Only detached low-density houses
                             // reserve roof height; apartments and mixed-use buildings retain their full height.
-                            if (isDetachedLowDensity && property.m_AllowedSold == Resource.NoResource)
-                                height = Math.Max(height - ROOF_ALLOWANCE, residential_avg_floor_height);
+                            if (enable_low_density_roof_deduction && isDetachedLowDensity && property.m_AllowedSold == Resource.NoResource)
+                                height = Math.Max(height - low_density_roof_deduction, residential_avg_floor_height);
 
                             if (isRowHome && height / residential_avg_floor_height < 5)
                             {
@@ -313,6 +321,9 @@ namespace RealisticWorkplacesAndHouseholds.Jobs
                             //Mod.log.Info($"Households updated for building {entity.Index} from {original_households} to {property.m_ResidentialProperties} (factor {factor:0.###}), uff:{uff}, rowhome:{isRowHome}, asset_pack_factor:{asset_pack_factor}, floors:{height / residential_avg_floor_height}, asset_pack_names:{asset_pack_names}");
                             property.m_SpaceMultiplier /= factor;
                             
+#if RWH_ABC_DIAGNOSTICS
+                            Diagnostic.Record(entity, entity, 0, original_households, property.m_ResidentialProperties, reset, false);
+#endif
                             buildingPropertyDataArr[i] = property;
 
                         }

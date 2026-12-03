@@ -47,6 +47,63 @@ namespace RealisticWorkplacesAndHouseholds.Systems
         private int _residentialPropertiesEnumValue;
         private int _lastAppliedSignature;
         private bool _tagsApplied;
+#if RWH_ABC_DIAGNOSTICS
+        private bool _diagnosticMissingBufferLogged;
+        private bool _diagnosticObserverFailureLogged;
+
+        private ABCDiagnosticSystem BeginDiagnosticScan(int entries)
+        {
+            try
+            {
+                var diagnostic = World.GetOrCreateSystemManaged<ABCDiagnosticSystem>();
+                diagnostic.BeginABCScan(entries);
+                return diagnostic;
+            }
+            catch (Exception ex)
+            {
+                LogDiagnosticObserverFailure(ex);
+                return null;
+            }
+        }
+
+        private void ObserveDiagnosticEntry(ABCDiagnosticSystem diagnostic, object entry, byte enabled)
+        {
+            if (diagnostic == null)
+                return;
+            try
+            {
+                int kind = Convert.ToInt32(_valueTypeField.GetValue(entry));
+                if (IsRelevantValueType(kind))
+                {
+                    object proxy = _modEntityField.GetValue(entry);
+                    if (proxy is Entity entity)
+                        diagnostic.ObserveABCEntry(entity, kind == _workplaceMaxWorkersEnumValue,
+                            Convert.ToInt64(_modifiedField.GetValue(entry)), enabled != 0);
+                    else
+                        diagnostic.Note($"Unresolved diagnostic ABC entry: ModEntity is not an Entity, kind={kind}");
+                }
+            }
+            catch (Exception ex)
+            {
+                LogDiagnosticObserverFailure(ex);
+            }
+        }
+
+        private void EndDiagnosticScan(ABCDiagnosticSystem diagnostic)
+        {
+            try { diagnostic?.EndABCScan(); }
+            catch (Exception ex) { LogDiagnosticObserverFailure(ex); }
+        }
+
+        private void LogDiagnosticObserverFailure(Exception ex)
+        {
+            if (!_diagnosticObserverFailureLogged)
+            {
+                Mod.log.Warn($"[ABC-DIAG] Observer failed; normal ABC signature calculation continues: {ex}");
+                _diagnosticObserverFailureLogged = true;
+            }
+        }
+#endif
 
         protected override void OnCreate()
         {
@@ -191,7 +248,16 @@ namespace RealisticWorkplacesAndHouseholds.Systems
                 _modEntityField = _modifiedPrefabType.GetField("ModEntity", BindingFlags.Public | BindingFlags.Instance);
 
                 if (_valueTypeField == null || _enabledField == null || _modifiedField == null || _modEntityField == null)
+                {
+#if RWH_ABC_DIAGNOSTICS
+                    if (!_reflectionFailedLogged)
+                    {
+                        Mod.log.Warn("[ABC-DIAG] Reflection blocked: ModifiedPrefab is missing one of ValueType, Enabled, Modified, ModEntity.");
+                        _reflectionFailedLogged = true;
+                    }
+#endif
                     return;
+                }
 
                 _hasModifiedPrefabBufferMethod = typeof(EntityManager)
                     .GetMethod(nameof(EntityManager.HasBuffer), BindingFlags.Public | BindingFlags.Instance)?
@@ -202,7 +268,16 @@ namespace RealisticWorkplacesAndHouseholds.Systems
                     .MakeGenericMethod(_modifiedPrefabType);
 
                 if (_hasModifiedPrefabBufferMethod == null || _getModifiedPrefabBufferMethod == null)
+                {
+#if RWH_ABC_DIAGNOSTICS
+                    if (!_reflectionFailedLogged)
+                    {
+                        Mod.log.Warn("[ABC-DIAG] Reflection blocked: EntityManager buffer methods could not be resolved.");
+                        _reflectionFailedLogged = true;
+                    }
+#endif
                     return;
+                }
 
                 object workplaceEnumValue = Enum.Parse(_updateValueTypeEnum, "WorkplaceData_MaxWorkers");
                 _workplaceMaxWorkersEnumValue = Convert.ToInt32(workplaceEnumValue);
@@ -213,6 +288,9 @@ namespace RealisticWorkplacesAndHouseholds.Systems
                 _abcDetected = true;
                 _reflectionReady = true;
                 Mod.log.Info("[RWH] ABC compatibility reflection initialized.");
+#if RWH_ABC_DIAGNOSTICS
+                Mod.log.Info($"[ABC-DIAG] ABC assembly={_modifiedPrefabType.Assembly.GetName()}, workplace enum={_workplaceMaxWorkersEnumValue}, household enum={_residentialPropertiesEnumValue}");
+#endif
             }
             catch (Exception ex)
             {
@@ -230,10 +308,16 @@ namespace RealisticWorkplacesAndHouseholds.Systems
             if (!force && _tagsApplied && signature == _lastAppliedSignature)
                 return;
 
+#if RWH_ABC_DIAGNOSTICS
+            World.GetOrCreateSystemManaged<ABCDiagnosticSystem>().Note($"Compatibility refresh: force={force}, signature={signature}, previous={_lastAppliedSignature}, reflectionReady={_reflectionReady}");
+#endif
             if (RefreshTags())
             {
                 _lastAppliedSignature = signature;
                 _tagsApplied = true;
+#if RWH_ABC_DIAGNOSTICS
+                World.GetOrCreateSystemManaged<ABCDiagnosticSystem>().Note("Compatibility refresh succeeded; subsequent samples report actual protection tags.");
+#endif
             }
         }
 
@@ -242,8 +326,21 @@ namespace RealisticWorkplacesAndHouseholds.Systems
             try
             {
                 if (!TryGetModifiedPrefabBuffer(out object reflectedBuffer, out int reflectedLength, out PropertyInfo itemProperty))
+                {
+#if RWH_ABC_DIAGNOSTICS
+                    if (!_diagnosticMissingBufferLogged)
+                    {
+                        Mod.log.Info($"[ABC-DIAG] No readable ABC modification buffer: city={_citySystem.City}, reflectionReady={_reflectionReady}. Will retry on normal compatibility cadence.");
+                        _diagnosticMissingBufferLogged = true;
+                    }
+#endif
                     return 0;
+                }
 
+#if RWH_ABC_DIAGNOSTICS
+                _diagnosticMissingBufferLogged = false;
+                var diagnostic = BeginDiagnosticScan(reflectedLength);
+#endif
                 unchecked
                 {
                     int hash = 17;
@@ -256,6 +353,9 @@ namespace RealisticWorkplacesAndHouseholds.Systems
                             continue;
 
                         byte reflectedEnabledRaw = Convert.ToByte(_enabledField.GetValue(reflectedEntry));
+#if RWH_ABC_DIAGNOSTICS
+                        ObserveDiagnosticEntry(diagnostic, reflectedEntry, reflectedEnabledRaw);
+#endif
                         if (reflectedEnabledRaw == 0)
                             continue;
 
@@ -276,6 +376,9 @@ namespace RealisticWorkplacesAndHouseholds.Systems
                         hash = hash * 31 + reflectedModified.GetHashCode();
                     }
 
+#if RWH_ABC_DIAGNOSTICS
+                    EndDiagnosticScan(diagnostic);
+#endif
                     return hash * 31 + relevantCount;
                 }
             }
@@ -417,6 +520,9 @@ namespace RealisticWorkplacesAndHouseholds.Systems
                 if (workProvider.m_MaxWorkers == maxWorkers)
                     continue;
 
+#if RWH_ABC_DIAGNOSTICS
+                World.GetOrCreateSystemManaged<ABCDiagnosticSystem>().GetWriter().Record(targetPrefab, providerEntity, 6, workProvider.m_MaxWorkers, maxWorkers, false, true);
+#endif
                 workProvider.m_MaxWorkers = maxWorkers;
                 EntityManager.SetComponentData(providerEntity, workProvider);
 

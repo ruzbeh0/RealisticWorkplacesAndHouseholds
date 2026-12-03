@@ -224,7 +224,7 @@ namespace RealisticWorkplacesAndHouseholds.Systems
             if (_assetPackFactors.IsCreated)
                 _assetPackFactors.Clear();
 
-            if (mode == GameMode.Game)
+            if (mode == GameMode.Game && !Mod.m_Setting.disable_households_calculations)
             {
                 m_TriggerInitialHouseholdUpdate = true;
                 // Reset before the first simulation tick: prefabs still hold vanilla capacity
@@ -303,11 +303,11 @@ namespace RealisticWorkplacesAndHouseholds.Systems
             else
                 query.SetChangedVersionFilter(typeof(BuildingPropertyData));
 
-            var commandBufferSystem = World.GetOrCreateSystemManaged<EndSimulationEntityCommandBufferSystem>();
-
             UpdateHouseholdJob job = new UpdateHouseholdJob
             {
-                ecb = commandBufferSystem.CreateCommandBuffer().AsParallelWriter(),
+#if RWH_ABC_DIAGNOSTICS
+                Diagnostic = World.GetOrCreateSystemManaged<ABCDiagnosticSystem>().GetWriter(),
+#endif
                 EntityTypeHandle = SystemAPI.GetEntityTypeHandle(),
                 BuildingDataHandle = SystemAPI.GetComponentTypeHandle<BuildingData>(true),
                 meshDataLookup = SystemAPI.GetComponentLookup<MeshData>(true),
@@ -323,6 +323,8 @@ namespace RealisticWorkplacesAndHouseholds.Systems
                 sqm_per_apartment = Mod.m_Setting.residential_sqm_per_apartment,
                 sqm_per_apartment_lowrent = Mod.m_Setting.residential_lowrent_sqm_per_apartment,
                 residential_avg_floor_height = Mod.m_Setting.residential_avg_floor_height,
+                enable_low_density_roof_deduction = Mod.m_Setting.enable_low_density_roof_deduction,
+                low_density_roof_deduction = Mod.m_Setting.low_density_roof_deduction,
                 enable_rh_apt_per_floor = !Mod.m_Setting.disable_row_homes_apt_per_floor,
                 rowhome_apt_per_floor = Mod.m_Setting.rowhomes_apt_per_floor,
                 rowhome_basement = Mod.m_Setting.rowhomes_basement,
@@ -344,7 +346,9 @@ namespace RealisticWorkplacesAndHouseholds.Systems
             };
 
             this.Dependency = job.ScheduleParallel(query, this.Dependency);
-            commandBufferSystem.AddJobHandleForProducer(this.Dependency);
+#if RWH_ABC_DIAGNOSTICS
+            World.GetOrCreateSystemManaged<ABCDiagnosticSystem>().AddProducer(this.Dependency);
+#endif
 
             // Scheduled from OnGameLoadingComplete the job is invisible to ECS dependency tracking,
             // so vanilla could read capacity before it is written. Finish it now.

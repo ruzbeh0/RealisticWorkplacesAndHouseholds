@@ -122,6 +122,8 @@ namespace RealisticWorkplacesAndHouseholds
             rowhomes_basement = true;
             residential_units_per_elevator = 70;
             single_household_low_density = true;
+            enable_low_density_roof_deduction = false;
+            low_density_roof_deduction = 1.5f;
             allow_shared_single_family_homes = true;
             shared_single_family_home_rate = 10;
             disable_high_level_less_apt = false;
@@ -277,6 +279,17 @@ namespace RealisticWorkplacesAndHouseholds
 
         [SettingsUISection(ResidentialSection, ResidentialLowDensityGroup)]
         public bool single_household_low_density { get; set; }
+
+        [SettingsUISection(ResidentialSection, ResidentialLowDensityGroup)]
+        public bool enable_low_density_roof_deduction { get; set; }
+
+        [SettingsUIHidden]
+        public bool disable_low_density_roof_deduction_amount => !enable_low_density_roof_deduction;
+
+        [SettingsUISlider(min = 0f, max = 5f, step = 0.1f, scalarMultiplier = 1, unit = Unit.kFloatSingleFraction)]
+        [SettingsUISection(ResidentialSection, ResidentialLowDensityGroup)]
+        [SettingsUIDisableByCondition(typeof(Setting), nameof(disable_low_density_roof_deduction_amount))]
+        public float low_density_roof_deduction { get; set; }
 
         [SettingsUIHidden]
         public bool disable_shared_single_family_homes => !single_household_low_density;
@@ -847,6 +860,10 @@ namespace RealisticWorkplacesAndHouseholds
                 { m_Setting.GetOptionLabelLocaleID(nameof(Setting.commercial_self_service_gas)), "Self Service Gas Stations" },
                 { m_Setting.GetOptionDescLocaleID(nameof(Setting.commercial_self_service_gas)), $"If selected, gas stations will have fewer workers (Default: not selected)" },
                 { m_Setting.GetOptionLabelLocaleID(nameof(Setting.single_household_low_density)), "Single Household for Low Density" },
+                { m_Setting.GetOptionLabelLocaleID(nameof(Setting.enable_low_density_roof_deduction)), "Deduct Roof Height" },
+                { m_Setting.GetOptionDescLocaleID(nameof(Setting.enable_low_density_roof_deduction)), "Subtract the configured roof height when calculating households for detached low density houses. Row homes, apartments and mixed-use buildings are excluded. (Default: off)" },
+                { m_Setting.GetOptionLabelLocaleID(nameof(Setting.low_density_roof_deduction)), "Roof Height Deduction (meters)" },
+                { m_Setting.GetOptionDescLocaleID(nameof(Setting.low_density_roof_deduction)), "Height reserved for the roof of a detached low density house. A larger deduction can reduce the estimated number of floors and households. Applies only when Deduct Roof Height is enabled. (Default: 1.5)" },
                 { m_Setting.GetOptionDescLocaleID(nameof(Setting.single_household_low_density)), $"If true, low density houses will only have one household (Default: selected)" },
                 { m_Setting.GetOptionLabelLocaleID(nameof(Setting.allow_shared_single_family_homes)), "Allow Shared Single-Family Homes" },
                 { m_Setting.GetOptionDescLocaleID(nameof(Setting.allow_shared_single_family_homes)), $"If selected, some large low density homes can contain more than one household. Only applies when single household low density is selected. (Default: selected)" },
@@ -1147,6 +1164,10 @@ namespace RealisticWorkplacesAndHouseholds
                 { m_Setting.GetOptionLabelLocaleID(nameof(Setting.commercial_self_service_gas)), "Postos de gasolina sem frentistas" },
                 { m_Setting.GetOptionDescLocaleID(nameof(Setting.commercial_self_service_gas)), $"Se selecionado, postos de gasolina vão ter menos empregados. (Padrão: não selecionado)" },
                 { m_Setting.GetOptionLabelLocaleID(nameof(Setting.single_household_low_density)), "Apenas uma família para baixa densidade" },
+                { m_Setting.GetOptionLabelLocaleID(nameof(Setting.enable_low_density_roof_deduction)), "Descontar altura do telhado" },
+                { m_Setting.GetOptionDescLocaleID(nameof(Setting.enable_low_density_roof_deduction)), "Subtrai a altura configurada do telhado ao calcular famílias em casas isoladas de baixa densidade. Casas geminadas, apartamentos e edifícios de uso misto ficam excluídos. (Padrão: desativado)" },
+                { m_Setting.GetOptionLabelLocaleID(nameof(Setting.low_density_roof_deduction)), "Desconto da altura do telhado (metros)" },
+                { m_Setting.GetOptionDescLocaleID(nameof(Setting.low_density_roof_deduction)), "Altura reservada para o telhado de uma casa isolada de baixa densidade. Um desconto maior pode reduzir a estimativa de andares e famílias. Só se aplica quando Descontar altura do telhado estiver ativado. (Padrão: 1.5)" },
                 { m_Setting.GetOptionDescLocaleID(nameof(Setting.single_household_low_density)), $"Se selecionado, casas de baixa densidade vão ter apenas uma família. (Padrão: selecionado)" },
                 { m_Setting.GetOptionLabelLocaleID(nameof(Setting.allow_shared_single_family_homes)), "Permitir casas compartilhadas" },
                 { m_Setting.GetOptionDescLocaleID(nameof(Setting.allow_shared_single_family_homes)), "Se selecionado, algumas casas grandes de baixa densidade poderão ter mais de uma família. Só se aplica quando uma família por casa de baixa densidade estiver selecionado. (Padrão: selecionado)" },

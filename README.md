@@ -91,8 +91,8 @@ Advanced Building Control (ABC) household and workplace capacity overrides are r
 ## Mod metadata
 
 - **Mod ID**: 87755
-- **Version**: 2.4.1
-- **Game version target**: 1.6.*
+- **Version**: 2.6
+- **Game version target**: 1.7.*
 - **Forum**: [Realistic Workplaces and Households](https://forum.paradoxplaza.com/forum/threads/realistic-workplaces-and-households.1699586/)
 - **GitHub**: [github.com/ruzbeh0/RealisticWorkplacesAndHouseholds](https://github.com/ruzbeh0/RealisticWorkplacesAndHouseholds)
 - **Discord**: [Channel link](https://discord.com/channels/1024242828114673724/1273862795020206144)
