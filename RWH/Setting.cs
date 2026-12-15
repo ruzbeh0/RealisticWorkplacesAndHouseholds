@@ -1,4 +1,4 @@
-﻿using Colossal;
+using Colossal;
 using Colossal.IO.AssetDatabase;
 using Game.Modding;
 using Game.Settings;
@@ -128,6 +128,7 @@ namespace RealisticWorkplacesAndHouseholds
             shared_single_family_home_rate = 10;
             disable_high_level_less_apt = false;
             residential_hallway_space = 10;
+            footprint_max_reduction = 5;
             residential_l4_reduction = 10;
             residential_l5_reduction = 20;
             office_non_usable_space = 20;
@@ -314,6 +315,10 @@ namespace RealisticWorkplacesAndHouseholds
         [SettingsUISlider(min = 2f, max = 5f, step = 0.1f, scalarMultiplier = 1, unit = Unit.kFloatSingleFraction)]
         [SettingsUISection(ResidentialSection, ResidentialGroup)]
         public float residential_avg_floor_height { get; set; }
+
+        [SettingsUISlider(min = 0, max = 25, step = 1, scalarMultiplier = 1, unit = Unit.kPercentage)]
+        [SettingsUISection(OtherSection, OtherGroup)]
+        public int footprint_max_reduction { get; set; }
 
         [SettingsUISlider(min = 60, max = 400, step = 1, scalarMultiplier = 1, unit = Unit.kInteger)]
         [SettingsUISection(ResidentialSection, ResidentialGroup)]
@@ -870,6 +875,8 @@ namespace RealisticWorkplacesAndHouseholds
                 { m_Setting.GetOptionLabelLocaleID(nameof(Setting.shared_single_family_home_rate)), "Shared Single-Family Homes" },
                 { m_Setting.GetOptionDescLocaleID(nameof(Setting.shared_single_family_home_rate)), "Percentage of qualifying large single-family homes that may receive an extra household. Very large homes have a small chance to receive a third household. (Default: 10)" },
                 { m_Setting.GetOptionLabelLocaleID(nameof(Setting.residential_avg_floor_height)), "Average Floor Height (meters)" },
+                { m_Setting.GetOptionLabelLocaleID(nameof(Setting.footprint_max_reduction)), "Maximum Footprint Area Reduction" },
+                { m_Setting.GetOptionDescLocaleID(nameof(Setting.footprint_max_reduction)), "Maximum floor-area reduction estimated from courtyards and irregular footprints for households, workplaces and services. This estimate uses outdoor sub-areas, so the default limit is conservative. Set to 0 to disable the area correction. Area percentages do not directly limit capacity changes. Reload the city after changing this setting. (Default: 5%)" },
                 { m_Setting.GetOptionDescLocaleID(nameof(Setting.residential_avg_floor_height)), $"Average Floor Height for residential buildings. (Default: 3)" },
                 { m_Setting.GetOptionLabelLocaleID(nameof(Setting.residential_sqm_per_apartment)), "Average Apartment Size (Square Meters)" },
                 { m_Setting.GetOptionDescLocaleID(nameof(Setting.residential_sqm_per_apartment)), $"Average Apartment Size in Square Meters. (Default: 90)" },
@@ -1174,6 +1181,8 @@ namespace RealisticWorkplacesAndHouseholds
                 { m_Setting.GetOptionLabelLocaleID(nameof(Setting.shared_single_family_home_rate)), "Casas compartilhadas" },
                 { m_Setting.GetOptionDescLocaleID(nameof(Setting.shared_single_family_home_rate)), "Porcentagem de casas grandes qualificadas que podem receber uma família extra. Casas muito grandes têm uma pequena chance de receber uma terceira família. (Padrão: 10)" },
                 { m_Setting.GetOptionLabelLocaleID(nameof(Setting.residential_avg_floor_height)), "Altura média de um andar (metros)" },
+                { m_Setting.GetOptionLabelLocaleID(nameof(Setting.footprint_max_reduction)), "Redução máxima pela forma do edifício" },
+                { m_Setting.GetOptionDescLocaleID(nameof(Setting.footprint_max_reduction)), "Limita a redução de área estimada por pátios e formas irregulares para moradias, empregos e serviços. A estimativa usa subáreas externas; por isso o limite padrão é conservador. Use 0 para desativar a correção de área. A porcentagem de área não limita diretamente as mudanças de capacidade. Recarregue a cidade após alterar esta opção. (Padrão: 5%)" },
                 { m_Setting.GetOptionDescLocaleID(nameof(Setting.residential_avg_floor_height)), $"Altura média de um andar para prédios residenciaiss (Padrão: 3)" },
                 { m_Setting.GetOptionLabelLocaleID(nameof(Setting.residential_sqm_per_apartment)), "Tamanho média de um apartamento (metros quadrados)" },
                 { m_Setting.GetOptionDescLocaleID(nameof(Setting.residential_sqm_per_apartment)), $"Tamanho média de um apartamento em metros quadrados. (Padrão: 90)" },

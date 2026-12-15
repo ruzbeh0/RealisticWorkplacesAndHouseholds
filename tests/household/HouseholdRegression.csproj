@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Unity.Mathematics">
+      <HintPath>$(CSII_MANAGEDPATH)/Unity.Mathematics.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Compile Include="../../RWH/Jobs/UpdateHouseholdJob.cs" Link="Production/UpdateHouseholdJob.cs" />
+    <Compile Include="../../RWH/BuildingUtils.cs" Link="Production/BuildingUtils.cs" />
+    <Compile Include="../../RWH/ResidentialGeometry.cs" Link="Production/ResidentialGeometry.cs" />
+    <Compile Include="../../RWH/FootprintGeometry.cs" Link="Production/FootprintGeometry.cs" />
+    <Compile Include="../../RWH/Components/UsableFootprintFactor.cs" Link="Production/UsableFootprintFactor.cs" />
+    <Compile Include="../../RWH/Components/ABCHouseholdOverride.cs" Link="Production/ABCHouseholdOverride.cs" />
+  </ItemGroup>
+</Project>

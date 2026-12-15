@@ -250,6 +250,11 @@ namespace RealisticWorkplacesAndHouseholds.Jobs
                     continue;
                 }
 
+                // Zero-worker assets and upgrades are intentional. Geometry alone
+                // must not turn them into employers.
+                if (workplaceData.m_MaxWorkers <= 0)
+                    continue;
+
 
                 var dimensions = BuildingUtils.GetBuildingDimensions(subMeshes, meshDataLookup);
                 var size = BuildingUtils.GetBuildingSize(dimensions);
@@ -258,31 +263,41 @@ namespace RealisticWorkplacesAndHouseholds.Jobs
                 float height = size.y;
 
                 float uff = UffLookup.HasComponent(entity) ? UffLookup[entity].Value : 1f;
-                width *= (float)Math.Sqrt(uff);
-                length *= (float)Math.Sqrt(uff);
+                // Empty/non-building meshes do not measure a one-worker facility.
+                // Retain fallback staffing and service capacities when geometry is unusable.
+                bool hasUsableGeometry = math.isfinite(width) && math.isfinite(length) &&
+                    math.isfinite(height) && width > 0f && length > 0f && height >= 0f &&
+                    math.isfinite(uff) && uff > 0f;
+                if (hasUsableGeometry)
+                {
+                    width *= (float)Math.Sqrt(uff);
+                    length *= (float)Math.Sqrt(uff);
+                    hasUsableGeometry = math.isfinite(width) && math.isfinite(length) &&
+                        width > 0f && length > 0f;
+                }
 
                 int oldworkers = workplaceData.m_MaxWorkers;
                 int workers = oldworkers;
 
-                if (!disable_park && ParkDataLookup.HasComponent(entity))
+                if (hasUsableGeometry && !disable_park && ParkDataLookup.HasComponent(entity))
                 {
                     workers = BuildingUtils.parkWorkers(width, length, height, industry_avg_floor_height, park_sqm_per_worker);
                 }
-                if (!disable_depot && (MaintenanceDepotDataLookup.HasComponent(entity) || TransportDepotDataLookup.HasComponent(entity)))
+                if (hasUsableGeometry && !disable_depot && (MaintenanceDepotDataLookup.HasComponent(entity) || TransportDepotDataLookup.HasComponent(entity)))
                 {
                     workers = BuildingUtils.depotWorkers(width, length, height, industry_avg_floor_height, depot_sqm_per_worker);
                 }
-                if (!disable_garbage && GarbageFacilityDataLookup.HasComponent(entity))
+                if (hasUsableGeometry && !disable_garbage && GarbageFacilityDataLookup.HasComponent(entity))
                 {
                     workers = BuildingUtils.garbageWorkers(width, length, height, industry_avg_floor_height, garbage_sqm_per_worker);
                 }
-                if (TelecomFacilityDataLookup.HasComponent(entity))
+                if (hasUsableGeometry && TelecomFacilityDataLookup.HasComponent(entity))
                 {
                     width /= (float)Math.Sqrt(uff);
                     length /= (float)Math.Sqrt(uff);
                     workers = BuildingUtils.telecomWorkers(width, length, height, industry_avg_floor_height, garbage_sqm_per_worker, oldworkers);
                 }
-                if (TransportStationDataLookup.HasComponent(entity))
+                if (hasUsableGeometry && TransportStationDataLookup.HasComponent(entity))
                 {
                     if (TransportStationDataLookup.TryGetComponent(entity, out var transportStation))
                     {
@@ -317,41 +332,44 @@ namespace RealisticWorkplacesAndHouseholds.Jobs
                 }
                 if (!disable_powerplant && PowerPlantDataLookup.HasComponent(entity) && PowerPlantDataLookup.TryGetComponent(entity, out var powerPlant))
                 {
-                    width /= (float)Math.Sqrt(uff);
-                    length /= (float)Math.Sqrt(uff);
-                    workers = BuildingUtils.powerPlantWorkers(width, length, height, industry_avg_floor_height, powerplant_sqm_per_employee);
-
-                    if (SolarPoweredDataLookup.HasComponent(entity))
+                    if (hasUsableGeometry)
                     {
-                        workers /= solar_reduction;
-                    }
+                        width /= (float)Math.Sqrt(uff);
+                        length /= (float)Math.Sqrt(uff);
+                        workers = BuildingUtils.powerPlantWorkers(width, length, height, industry_avg_floor_height, powerplant_sqm_per_employee);
 
-                    if(more_electricity)
-                    {
-                        float factor = 1f;
-                        if(workers > 0 && oldworkers > 0)
+                        if (SolarPoweredDataLookup.HasComponent(entity))
                         {
-                            factor = (int)(workers * (1f - global_reduction)) / oldworkers;
+                            workers /= solar_reduction;
                         }
-                        if(factor < 1f)
+
+                        if(more_electricity)
                         {
-                            factor = 1f;
+                            float factor = 1f;
+                            if(workers > 0 && oldworkers > 0)
+                            {
+                                factor = (int)(workers * (1f - global_reduction)) / oldworkers;
+                            }
+                            if(factor < 1f)
+                            {
+                                factor = 1f;
+                            }
+                            powerPlant.m_ElectricityProduction = (int)(powerPlant.m_ElectricityProduction*factor);
+                            ecb.SetComponent(unfilteredChunkIndex, entity, powerPlant);
                         }
-                        powerPlant.m_ElectricityProduction = (int)(powerPlant.m_ElectricityProduction*factor);
-                        ecb.SetComponent(unfilteredChunkIndex, entity, powerPlant);
                     }
 
                     if (use_powerplant_employees_per_gw)
                     {
                         float mw = powerPlant.m_ElectricityProduction;
 
-                        if (mw > 0f)
+                        if (mw > 0f && math.isfinite(powerplant_employees_per_gw) && powerplant_employees_per_gw > 0f)
                         {
                             workers = (int)math.ceil(mw * powerplant_employees_per_gw/1000);
                         }
                     }
                 }
-                if (!disable_hospital && HospitalDataLookup.HasComponent(entity))
+                if (hasUsableGeometry && !disable_hospital && HospitalDataLookup.HasComponent(entity))
                 {
                     if (HospitalDataLookup.TryGetComponent(entity, out HospitalData hospitalData))
                     {
@@ -371,7 +389,7 @@ namespace RealisticWorkplacesAndHouseholds.Jobs
                         ecb.SetComponent(unfilteredChunkIndex, entity, hospitalData);
                     }        
                 }
-                if (!disable_police && PrisonDataLookup.HasComponent(entity))
+                if (hasUsableGeometry && !disable_police && PrisonDataLookup.HasComponent(entity))
                 {
                     if (PrisonDataLookup.TryGetComponent(entity, out PrisonData prisonData))
                     {
@@ -383,31 +401,31 @@ namespace RealisticWorkplacesAndHouseholds.Jobs
                         ecb.SetComponent(unfilteredChunkIndex, entity, prisonData);
                     }               
                 }
-                if (!disable_admin && WelfareOfficeDataLookup.HasComponent(entity))
+                if (hasUsableGeometry && !disable_admin && WelfareOfficeDataLookup.HasComponent(entity))
                 {
                     workers = BuildingUtils.welfareOfficeWorkers(width, length, height, commercial_avg_floor_height, admin_sqm_per_worker, office_sqm_per_elevator, non_usable_space_pct);
                 }
-                if (!disable_admin && AdminBuildingDataLookup.HasComponent(entity))
+                if (hasUsableGeometry && !disable_admin && AdminBuildingDataLookup.HasComponent(entity))
                 {
                     workers = BuildingUtils.adminBuildingsWorkers(width, length, height, commercial_avg_floor_height, admin_sqm_per_worker, office_sqm_per_elevator, non_usable_space_pct);
                 }
-                if (ResearchFacilityDataLookup.HasComponent(entity))
+                if (hasUsableGeometry && ResearchFacilityDataLookup.HasComponent(entity))
                 {
                     workers = BuildingUtils.researchFacilityWorkers(width, length, height, commercial_avg_floor_height, sqm_per_employee_office, non_usable_space_pct, sqm_per_student_university_factor, office_sqm_per_elevator);
                 }
-                if (!disable_postoffice && PostFacilityDataLookup.HasComponent(entity))
+                if (hasUsableGeometry && !disable_postoffice && PostFacilityDataLookup.HasComponent(entity))
                 {
                     workers = BuildingUtils.postFacilitiesWorkers(width, length, height, industry_avg_floor_height, postoffice_sqm_per_employee, industry_sqm_per_employee, office_sqm_per_elevator);
                 }
-                else if(!disable_police && PoliceStationDataLookup.HasComponent(entity))
+                else if(hasUsableGeometry && !disable_police && PoliceStationDataLookup.HasComponent(entity))
                 {
                     workers = BuildingUtils.policeStationWorkers(width, length, height, commercial_avg_floor_height, sqm_per_employee_police);
                 }
-                else if (!disable_fire && FireStationDataLookup.HasComponent(entity))
+                else if (hasUsableGeometry && !disable_fire && FireStationDataLookup.HasComponent(entity))
                 {
                     workers = BuildingUtils.fireStationWorkers(width, length, height, industry_avg_floor_height, sqm_per_employee_fire);
                 }
-                else if (!disable_school && SchoolDataLookup.HasComponent(entity))
+                else if (hasUsableGeometry && !disable_school && SchoolDataLookup.HasComponent(entity))
                 {
                     if (SchoolDataLookup.TryGetComponent(entity, out SchoolData schoolData))
                     {
@@ -420,7 +438,8 @@ namespace RealisticWorkplacesAndHouseholds.Jobs
                 }
 
                 //Apply global reduction factor
-                workplaceData.m_MaxWorkers = (int)(workers * (1f - global_reduction));
+                // Truncating a positive small capacity must not erase its last job.
+                workplaceData.m_MaxWorkers = Math.Max(1, (int)(workers * (1f - global_reduction)));
 
                 workplaceDataArr[i] = workplaceData;
             }

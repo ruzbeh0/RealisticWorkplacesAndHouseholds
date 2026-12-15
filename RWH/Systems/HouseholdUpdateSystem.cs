@@ -337,6 +337,7 @@ namespace RealisticWorkplacesAndHouseholds.Systems
                 lv5_increase = Mod.m_Setting.residential_l5_reduction / 100f,
                 hallway_pct = Mod.m_Setting.residential_hallway_space / 100f,
                 global_reduction = Mod.m_Setting.results_reduction / 100f,
+                residential_footprint_max_reduction = Mod.m_Setting.footprint_max_reduction,
                 sqm_per_apartment_lowdensity = Mod.m_Setting.residential_lowdensity_sqm_per_apartment,
                 UffLookup = SystemAPI.GetComponentLookup<RealisticWorkplacesAndHouseholds.Components.UsableFootprintFactor>(true),
                 RowHomeLikeLookup = SystemAPI.GetComponentLookup<RowHomeLike>(true),

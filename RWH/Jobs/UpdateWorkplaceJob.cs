@@ -38,13 +38,15 @@ namespace RealisticWorkplacesAndHouseholds.Jobs
                         ComponentType.ReadOnly<CompanyData>(),
                         ComponentType.ReadOnly<PropertyRenter>(),
                         ComponentType.ReadWrite<WorkProvider>(),
+                        ComponentType.ReadWrite<RealisticWorkplaceData>(),
                     ],
                     Any = [
                
                     ],
                     None =
                     [
-                        ComponentType.Exclude<RealisticWorkplaceData>(),
+                        ComponentType.Exclude<Game.Companies.StorageCompany>(),
+                        ComponentType.Exclude<Game.Companies.ExtractorCompany>(),
                         ComponentType.Exclude<Deleted>(),
                         ComponentType.Exclude<Temp>()
                     ],
@@ -57,7 +59,7 @@ namespace RealisticWorkplacesAndHouseholds.Jobs
     public struct UpdateWorkplaceJob : IJobChunk
     {
         public EntityTypeHandle EntityTypeHandle;
-        public EntityCommandBuffer.ParallelWriter ecb;
+        public ComponentTypeHandle<RealisticWorkplaceData> RealisticWorkplaceDataHandle;
 #if RWH_ABC_DIAGNOSTICS
         public RealisticWorkplacesAndHouseholds.Systems.ABCDiagnosticWriter Diagnostic;
 #endif
@@ -67,17 +69,11 @@ namespace RealisticWorkplacesAndHouseholds.Jobs
 
         [ReadOnly]
         public ComponentTypeHandle<CompanyData> CompanyDataHandle;
-        // Prefab lookups are read-only: prefab writes go through the ECB, and write
-        // access here would serialize every vanilla job that reads these prefabs.
-        [ReadOnly]
-        public ComponentLookup<ServiceCompanyData> ServiceCompanyDataLookup;
         [ReadOnly]
         public ComponentTypeHandle<PropertyRenter> PropertyRenterHandle;
         public ComponentTypeHandle<WorkProvider> WorkProviderHandle;
         [ReadOnly]
         public ComponentLookup<IndustrialProcessData> IndustrialProcessDataLookup;
-        [ReadOnly]
-        public ComponentLookup<WorkplaceData> WorkplaceDataLookup;
         [ReadOnly]
         public ComponentLookup<PrefabRef> PrefabRefLookup;
         [ReadOnly]
@@ -90,8 +86,6 @@ namespace RealisticWorkplacesAndHouseholds.Jobs
         public ComponentLookup<SpawnableBuildingData> SpawnableBuildingDataLookup;
         [ReadOnly]
         public ComponentLookup<ZoneData> ZoneDataLookup;
-        [ReadOnly]
-        public ComponentLookup<RealisticWorkplaceData> RealisticWorkplaceDataLookup;
         [ReadOnly]
         public ComponentLookup<BuildingPropertyData> BuildingPropertyDataLookup;
         [ReadOnly]
@@ -166,6 +160,7 @@ namespace RealisticWorkplacesAndHouseholds.Jobs
             var workProviderArr = chunk.GetNativeArray(ref WorkProviderHandle);
             var propertyRenterArr = chunk.GetNativeArray(ref PropertyRenterHandle);
             var prefabRefArr = chunk.GetNativeArray(ref PrefabRefHandle);
+            var realisticWorkplaceArr = chunk.GetNativeArray(ref RealisticWorkplaceDataHandle);
 
             //Mod.log.Info($"reset:{reset}, length:{workProviderArr.Length}");
             for (int i = 0; i < workProviderArr.Length; i++)
@@ -175,14 +170,28 @@ namespace RealisticWorkplacesAndHouseholds.Jobs
                 WorkProvider workProvider = workProviderArr[i];
                 PrefabRef prefab1 = prefabRefArr[i];
 
+                var realisticWorkplace = realisticWorkplaceArr[i];
+
                 if (StorageCompanyLookup.HasComponent(entity))
+                {
+                    ClearTarget(realisticWorkplaceArr, i);
                     continue;
+                }
 
                 if (!PrefabRefLookup.TryGetComponent(propertyRenter.m_Property, out var prefab2))
+                {
+                    ClearTarget(realisticWorkplaceArr, i);
                     continue;
+                }
 
                 var prefab2Entity = prefab2.m_Prefab;
                 var prefab1Entity = prefab1.m_Prefab;
+
+                if (ExtractorCompanyDataLookup.HasComponent(prefab1Entity))
+                {
+                    ClearTarget(realisticWorkplaceArr, i);
+                    continue;
+                }
 
                 // ABC can own the company prefab's WorkplaceData or a building-prefab
                 // target whose renters receive the matching WorkProvider override.
@@ -193,29 +202,48 @@ namespace RealisticWorkplacesAndHouseholds.Jobs
                     Diagnostic.Record(prefab1Entity, entity, 4, workProvider.m_MaxWorkers, workProvider.m_MaxWorkers, reset, true);
                     Diagnostic.Record(prefab2Entity, entity, 4, workProvider.m_MaxWorkers, workProvider.m_MaxWorkers, reset, true);
 #endif
+                    ClearTarget(realisticWorkplaceArr, i);
                     continue;
                 }
 
                 bool hasSpawnableBuildingData = SpawnableBuildingDataLookup.TryGetComponent(prefab2Entity, out var spawnBuildingData);
                 bool hasBuildingPropertyData = BuildingPropertyDataLookup.TryGetComponent(prefab2Entity, out var buildingPropertyData);
-                bool hasWorkplaceData = WorkplaceDataLookup.TryGetComponent(prefab1Entity, out var workplaceData);
-                bool hasServiceCompanyData = ServiceCompanyDataLookup.TryGetComponent(prefab1Entity, out var serviceCompanyData);
                 bool hasIndustrialProcessData = IndustrialProcessDataLookup.TryGetComponent(prefab1Entity, out var industrialProcessData);
 
                 if (!hasSpawnableBuildingData || spawnBuildingData.m_ZonePrefab == Entity.Null)
+                {
+                    ClearTarget(realisticWorkplaceArr, i);
                     continue;
+                }
 
                 if (!ZoneDataLookup.TryGetComponent(spawnBuildingData.m_ZonePrefab, out var zonedata))
+                {
+                    ClearTarget(realisticWorkplaceArr, i);
                     continue;
+                }
 
                 if (!PrefabSubMeshesLookup.TryGetBuffer(prefab2Entity, out var subMeshes))
+                {
+                    ClearTarget(realisticWorkplaceArr, i);
                     continue;
+                }
 
                 var dimensions = BuildingUtils.GetBuildingDimensions(subMeshes, meshDataLookup);
                 var size = BuildingUtils.GetBuildingSize(dimensions);
                 float width = size.x;
                 float length = size.z;
                 float height = size.y;
+
+                // An empty or non-building mesh buffer has no usable dimensions.
+                // Retire its cached target instead of turning missing geometry into
+                // a persistent one-worker override.
+                // A flat positive footprint still uses GetPeople's one-floor minimum.
+                if (!IsUsableDimension(width) || !IsUsableDimension(length) ||
+                    !math.isfinite(height) || height < 0f)
+                {
+                    ClearTarget(realisticWorkplaceArr, i);
+                    continue;
+                }
 
                 int original_workers = workProvider.m_MaxWorkers;
                 int new_workers = original_workers;
@@ -224,8 +252,19 @@ namespace RealisticWorkplacesAndHouseholds.Jobs
                 int floor_offset = (zonedata.m_MaxHeight > 25) ? 1 : 0;
 
                 float uff = UffLookup.HasComponent(prefab2Entity) ? UffLookup[prefab2Entity].Value : 1f;
+                if (!IsUsableDimension(uff))
+                {
+                    ClearTarget(realisticWorkplaceArr, i);
+                    continue;
+                }
                 width *= (float)Math.Sqrt(uff);
                 length *= (float)Math.Sqrt(uff);
+
+                if (!IsUsableDimension(width) || !IsUsableDimension(length))
+                {
+                    ClearTarget(realisticWorkplaceArr, i);
+                    continue;
+                }
 
 
                 if (zonedata.m_AreaType == Game.Zones.AreaType.Residential)
@@ -301,6 +340,7 @@ namespace RealisticWorkplacesAndHouseholds.Jobs
                         if (resource == Game.Economy.Resource.Wood || resource == Game.Economy.Resource.Vegetables || resource == Game.Economy.Resource.Cotton || resource == Game.Economy.Resource.Grain ||
                             resource == Game.Economy.Resource.Livestock || resource == Game.Economy.Resource.Oil || resource == Game.Economy.Resource.Ore || resource == Game.Economy.Resource.Coal || resource == Game.Economy.Resource.Stone)
                         {
+                            ClearTarget(realisticWorkplaceArr, i);
                             continue; // Skip extractors
                         }
 
@@ -311,7 +351,15 @@ namespace RealisticWorkplacesAndHouseholds.Jobs
                     new_workers = BuildingUtils.GetPeople(width, length, height, industry_avg_floor_height, industry_sqm_per_employee * area_factor, 0, 0, 2);
                 }
 
-                new_workers = (int)(new_workers * (1f - global_reduction));
+                new_workers = Math.Max(1, (int)(new_workers * (1f - global_reduction)));
+
+                // Store the target on the company, never on its shared company prefab.
+                // The restoration pass reads this after vanilla's staffing clamps.
+                if (realisticWorkplace.max_workers != new_workers)
+                {
+                    realisticWorkplace.max_workers = new_workers;
+                    realisticWorkplaceArr[i] = realisticWorkplace;
+                }
 
                 if (new_workers != original_workers)
                 {
@@ -321,45 +369,21 @@ namespace RealisticWorkplacesAndHouseholds.Jobs
                     Diagnostic.Record(prefab2Entity, entity, 2, original_workers, new_workers, reset, false);
 #endif
                     workProviderArr[i] = workProvider;
-
-                    float factor = (original_workers > 0) ? new_workers / (float)original_workers : 1f;
-                    if (factor == 0f)
-                        factor = 1f;
-
-                    if (factor == 1f)
-                        continue; // Skip updates if nothing changed
-
-                    RealisticWorkplaceData realisticWorkplaceData = new()
-                    {
-                        max_workers = new_workers
-                    };
-                    if(!RealisticWorkplaceDataLookup.HasComponent(entity))
-                    {
-                        ecb.AddComponent(unfilteredChunkIndex, entity, realisticWorkplaceData);
-                    }
-                    
-                    if (hasWorkplaceData)
-                    {
-#if RWH_ABC_DIAGNOSTICS
-                        Diagnostic.Record(prefab1Entity, entity, 5, workplaceData.m_MaxWorkers, (int)(workplaceData.m_MaxWorkers * factor), reset, false);
-#endif
-                        workplaceData.m_MaxWorkers = (int)(workplaceData.m_MaxWorkers * factor);
-                        ecb.SetComponent(unfilteredChunkIndex, prefab1Entity, workplaceData);
-                    }
-
-                    if (hasServiceCompanyData)
-                    {
-                        serviceCompanyData.m_WorkPerUnit = (int)(serviceCompanyData.m_WorkPerUnit * factor);
-                        ecb.SetComponent(unfilteredChunkIndex, prefab1Entity, serviceCompanyData);
-                    }
-
-                    if (hasIndustrialProcessData)
-                    {
-                        industrialProcessData.m_WorkPerUnit = (int)(industrialProcessData.m_WorkPerUnit * factor);
-                        ecb.SetComponent(unfilteredChunkIndex, prefab1Entity, industrialProcessData);
-                    }
                 }
             }
+        }
+
+        private static bool IsUsableDimension(float value) => value > 0f && math.isfinite(value);
+
+        private static void ClearTarget(NativeArray<RealisticWorkplaceData> targets, int index)
+        {
+            var target = targets[index];
+            if (target.max_workers == 0)
+                return;
+
+            // Retire unsupported/externally-owned targets without rewriting stable caches.
+            target.max_workers = 0;
+            targets[index] = target;
         }
 
     }

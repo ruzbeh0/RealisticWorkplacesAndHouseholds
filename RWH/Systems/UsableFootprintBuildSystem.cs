@@ -26,7 +26,7 @@ namespace RealisticWorkplacesAndHouseholds.Systems
     ///   - XZ area of the prefab's aggregated mesh bounds (bbox)
     ///
     /// Notes:
-    /// - SubArea polygons are referenced by SubArea.m_NodeRange into the *prefab's* SubAreaNode buffer.
+    /// - SubArea.m_NodeRange uses [start, end) indices into the prefab's SubAreaNode buffer.
     /// - If no non-surface areas exist, we include surfaces as a fallback.
     /// - If no geometry is available, factor defaults to 1.
     /// - Run this once during PrefabUpdate; later jobs can read the factor.
@@ -136,16 +136,19 @@ namespace RealisticWorkplacesAndHouseholds.Systems
             {
                 var prefab = prefabs[i];
 
-                float uff = ComputeUsableFootprintFactor(prefab);
+                float uff = FootprintGeometry.LimitReduction(ComputeUsableFootprintFactor(prefab), Mod.m_Setting.footprint_max_reduction);
 
-                // ✅ ADD HERE (right after computing uff)
-                float fill = ComputeFrontageFill(prefab); // you’ll implement this helper
-                if (fill >= 1f) // example threshold
+                float fill = ComputeFrontageFill(prefab);
+                if (fill >= 1f)
                 {
                     if (EntityManager.HasComponent<RowHomeLike>(prefab))
                         ecb.SetComponent(prefab, new RowHomeLike { FrontageFill = fill });
                     else
-                        ecb.AddComponent(prefab, new RowHomeLike { FrontageFill = fill });  // <-- this line
+                        ecb.AddComponent(prefab, new RowHomeLike { FrontageFill = fill });
+                }
+                else if (EntityManager.HasComponent<RowHomeLike>(prefab))
+                {
+                    ecb.RemoveComponent<RowHomeLike>(prefab);
                 }
                 
                 if (uff < 1f)
@@ -154,6 +157,10 @@ namespace RealisticWorkplacesAndHouseholds.Systems
                         ecb.SetComponent(prefab, new UsableFootprintFactor { Value = uff });
                     else
                         ecb.AddComponent(prefab, new UsableFootprintFactor { Value = uff });
+                }
+                else if (EntityManager.HasComponent<UsableFootprintFactor>(prefab))
+                {
+                    ecb.RemoveComponent<UsableFootprintFactor>(prefab);
                 }
                 
             }
@@ -303,21 +310,14 @@ namespace RealisticWorkplacesAndHouseholds.Systems
                         var sa = subs[si];
                         // We include all subarea types (surfaces + non-surfaces) to approximate the footprint union.
                         var range = sa.m_NodeRange;
-                        int count = range.y - range.x + 1;
-                        if (count < 3) continue;
-
-                        int first = ObjectToolBaseSystem.GetFirstNodeIndex(nodes, range);
+                        if (!FootprintGeometry.TryGetRingLength(range.x, range.y, nodes.Length, out _)) continue;
 
                         bool inside = false;
-                        float2 pj = new float2(nodes[first + (count - 1)].m_Position.x,
-                                               nodes[first + (count - 1)].m_Position.z);
-                        for (int k2 = 0; k2 < count; k2++)
+                        float2 pj = nodes[range.y - 1].m_Position.xz;
+                        for (int idx = range.x; idx < range.y; idx++)
                         {
-                            float2 pi = new float2(nodes[first + k2].m_Position.x,
-                                                   nodes[first + k2].m_Position.z);
-
-                            bool intersect = ((pi.y > p.y) != (pj.y > p.y)) &&
-                                             (p.x < (pj.x - pi.x) * (p.y - pi.y) / math.max(1e-6f, (pj.y - pi.y)) + pi.x);
+                            float2 pi = nodes[idx].m_Position.xz;
+                            bool intersect = FootprintGeometry.CrossesRay(p.x, p.y, pi.x, pi.y, pj.x, pj.y);
                             if (intersect) inside = !inside;
                             pj = pi;
                         }
@@ -459,13 +459,12 @@ namespace RealisticWorkplacesAndHouseholds.Systems
                     continue;
 
                 var range = sa.m_NodeRange;
-                int count = range.y - range.x + 1;
-                if (count < 3)
+                if (!FootprintGeometry.TryGetRingLength(range.x, range.y, nodes.Length, out _))
                     continue;
 
                 bool isSurface = (ag.m_Type == AreaType.Surface);
 
-                for (int idx = range.x; idx <= range.y; idx++)
+                for (int idx = range.x; idx < range.y; idx++)
                 {
                     float3 p = nodes[idx].m_Position;
 
@@ -682,8 +681,8 @@ namespace RealisticWorkplacesAndHouseholds.Systems
                         continue;
                 }
                 var range = sa.m_NodeRange;
-                if (range.y - range.x + 1 < 3) continue;
-                for (int idx = range.x; idx <= range.y; idx++)
+                if (!FootprintGeometry.TryGetRingLength(range.x, range.y, nodes.Length, out _)) continue;
+                for (int idx = range.x; idx < range.y; idx++)
                 {
                     var p = nodes[idx].m_Position;
                     pts.Add(new float2(p.x, p.z));
@@ -777,6 +776,7 @@ namespace RealisticWorkplacesAndHouseholds.Systems
                 return 0;
 
             var subAreas = _prefabSubAreas[prefab];
+            int nodeCount = _prefabSubAreaNodes[prefab].Length;
             int rings = 0;
             for (int i = 0; i < subAreas.Length; i++)
             {
@@ -787,7 +787,7 @@ namespace RealisticWorkplacesAndHouseholds.Systems
                         continue;
                 }
                 var range = sa.m_NodeRange;
-                if (range.y - range.x + 1 >= 3) rings++;
+                if (FootprintGeometry.TryGetRingLength(range.x, range.y, nodeCount, out _)) rings++;
             }
             return rings;
         }
@@ -828,24 +828,16 @@ namespace RealisticWorkplacesAndHouseholds.Systems
                         continue;
                 }
 
-                var range = sa.m_NodeRange; // inclusive indices into 'nodes' buffer
-                if (range.y < range.x) continue;
-
-                // Use the same entry ordering helper the game uses
-                int first = ObjectToolBaseSystem.GetFirstNodeIndex(nodes, range);
-                int count = range.y - range.x + 1;
-                if (count < 3) continue;
+                var range = sa.m_NodeRange;
+                if (!FootprintGeometry.TryGetRingLength(range.x, range.y, nodes.Length, out int count)) continue;
 
                 // Build ring in local XZ order
                 var ring = new NativeList<float2>(count, Allocator.Temp);
-                int idx = first;
-                for (int k = 0; k < count; k++)
+                for (int idx = range.x; idx < range.y; idx++)
                 {
                     var p = nodes[idx].m_Position;
                     ring.Add(new float2(p.x, p.z));
 
-                    idx++;
-                    if (idx > range.y) idx = range.x; // wrap
                 }
 
                 float a = ShoelaceAreaXZ(ring);

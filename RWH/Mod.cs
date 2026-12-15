@@ -129,7 +129,8 @@ namespace RealisticWorkplacesAndHouseholds
                 updateSystem.UpdateBefore<WarehouseUpdateSystem>(SystemUpdatePhase.GameSimulation);
                 updateSystem.UpdateBefore<WarehouseUpdateSystem, Game.Simulation.WorkProviderSystem>(SystemUpdatePhase.GameSimulation);
                 updateSystem.UpdateBefore<WarehouseUpdateSystem, WorkplaceUpdateSystem>(SystemUpdatePhase.GameSimulation);
-                updateSystem.UpdateBefore<WorkplaceUpdateSystem>(SystemUpdatePhase.GameSimulation);
+                updateSystem.UpdateBefore<WorkplaceUpdateSystem, Game.Simulation.WorkProviderSystem>(SystemUpdatePhase.GameSimulation);
+                updateSystem.UpdateAfter<RestoreWorkplaceCapacitySystem>(SystemUpdatePhase.GameSimulation);
             }
             
             if(!Mod.m_Setting.disable_cityservices_calculations)

@@ -77,7 +77,7 @@ Because changing building capacity can indirectly change city costs and resource
 * **Residential Rent Discount**
 * **Global Workplace/Households reduction (%)**
 
-Zoned warehouses use one floor of usable footprint for staffing. Residential calculations reserve 1.5 m of roof height only for detached, low-density houses; row homes, apartments, and mixed-use buildings retain their full measured height.
+Zoned warehouses use one floor of usable footprint for staffing. Optional roof-height deduction applies only to detached, low-density houses and is disabled by default. Row homes, apartments, and mixed-use buildings retain their full measured height. Footprint-area corrections are limited to 5% by default and can be adjusted under Other.
 
 ## Enable/disable controls
 
@@ -126,18 +126,14 @@ Additional credits:
 	<!--Link to the forum post where the mod can be discussed-->
 	<ForumLink Value="https://forum.paradoxplaza.com/forum/threads/realistic-workplaces-and-households.1699586/" />
 	<!--Version of the mod-->
-	<ModVersion Value="2.6" />
+	<ModVersion Value="2.6.2" />
 	<!--Recommended version of the base game to use the mod-->
 	<GameVersion Value="1.7.*" />
 	<!--Dependency for the mod, can be set multiple times-->
 	<Dependency Id="" />
 	<ChangeLog>
-* Updated budget accounting for game version 1.7.0f0, including leisure fees and leisure-district upkeep in city cash flow and income/expense statistics.
-* Preserved the game's abandonment protection for manually placed zoned buildings, including signature buildings, while applying RWH upkeep calculations.
-* Fixed deferred workplace updates using a command-buffer barrier the game does not run, and removed unused household command-buffer allocations.
-* Made residential upkeep adjustments reversible and noncompounding, preserving unrelated economy fields and rebasing when the game or another mod changes the underlying value.
-* Incorporated the load-toggle fixes from GitHub PR #13 so disabled city-service and household calculations are respected during loading.
-* Corrected load-reset eligibility and skipped idle workplace passes without allocating unnecessary command buffers.
+* Fixed workplace and city-service capacities resetting during simulation.
+* Corrected building footprint and household calculations, with a configurable footprint correction limit (default: 5%).
 	</ChangeLog>
 	<!--External link. supported types are discord, github, youtube, twitch, x, paypal, patreon-->
 	<ExternalLink Type="github" Url="https://github.com/ruzbeh0/RealisticWorkplacesAndHouseholds/" />

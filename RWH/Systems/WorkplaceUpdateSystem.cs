@@ -1,4 +1,4 @@
-﻿using Game;
+using Game;
 using Game.Buildings;
 using Game.Common;
 using Game.Companies;
@@ -6,53 +6,43 @@ using Game.Prefabs;
 using Game.Tools;
 using RealisticWorkplacesAndHouseholds.Components;
 using RealisticWorkplacesAndHouseholds.Jobs;
-using Unity.Burst;
+using Unity.Collections;
 using Unity.Entities;
 using Unity.Jobs;
 using UnityEngine.Scripting;
 
 namespace RealisticWorkplacesAndHouseholds.Systems
 {
-    [BurstCompile]
     public partial class WorkplaceUpdateSystem : GameSystemBase
     {
         private EntityQuery m_UpdateWorkplaceJobQuery;
-        private EntityQuery m_ResetWorkplaceJobQuery;
-        private EndFrameBarrier m_EndFrameBarrier;
-
-        private bool m_TriggerInitialWorkplaceUpdate = false;
+        private EntityQuery m_InitializeWorkplaceQuery;
+        private bool m_TriggerInitialWorkplaceUpdate;
 
         [Preserve]
         protected override void OnCreate()
         {
             base.OnCreate();
-            m_EndFrameBarrier = World.GetOrCreateSystemManaged<EndFrameBarrier>();
-
-            // Query: excludes already updated entities
-            UpdateWorkplaceJobQuery standardQuery = new();
-            m_UpdateWorkplaceJobQuery = GetEntityQuery(standardQuery.Query);
-
-            // Query: allows all entities (including already updated ones) for reset
-            EntityQueryDesc resetQuery = new()
+            m_UpdateWorkplaceJobQuery = GetEntityQuery(new UpdateWorkplaceJobQuery().Query);
+            m_InitializeWorkplaceQuery = GetEntityQuery(new EntityQueryDesc
             {
                 All = new[]
                 {
                     ComponentType.ReadOnly<PrefabRef>(),
                     ComponentType.ReadOnly<CompanyData>(),
                     ComponentType.ReadOnly<PropertyRenter>(),
-                    ComponentType.ReadWrite<WorkProvider>(),
+                    ComponentType.ReadOnly<WorkProvider>(),
                 },
                 None = new[]
                 {
+                    ComponentType.Exclude<RealisticWorkplaceData>(),
+                    ComponentType.Exclude<Game.Companies.StorageCompany>(),
+                    ComponentType.Exclude<Game.Companies.ExtractorCompany>(),
                     ComponentType.Exclude<Deleted>(),
-                    ComponentType.Exclude<Temp>()
+                    ComponentType.Exclude<Temp>(),
                 }
-            };
-            m_ResetWorkplaceJobQuery = GetEntityQuery(resetQuery);
-
-            // A loaded city may already have our marker on every company.
-            // The reset pass still needs to run after settings/prefabs reload.
-            this.RequireForUpdate(m_ResetWorkplaceJobQuery);
+            });
+            RequireAnyForUpdate(m_InitializeWorkplaceQuery, m_UpdateWorkplaceJobQuery);
         }
 
         protected override void OnGameLoadingComplete(Colossal.Serialization.Entities.Purpose purpose, GameMode mode)
@@ -61,66 +51,54 @@ namespace RealisticWorkplacesAndHouseholds.Systems
             m_TriggerInitialWorkplaceUpdate = true;
         }
 
-        // Matches the vanilla spawn cadence; the change filter still catches everything
-        // that changed since the previous run, so running every tick only added job stalls.
-        public override int GetUpdateInterval(SystemUpdatePhase phase) => 16;
+        // Registered immediately before vanilla WorkProviderSystem. Matching its interval
+        // inherits its offset, so calculation finishes before it can dismiss excess workers.
+        public override int GetUpdateInterval(SystemUpdatePhase phase) => 32;
 
         [Preserve]
         protected override void OnUpdate()
         {
-            //Mod.log.Info($"OnUpdate, Reset:{m_TriggerInitialWorkplaceUpdate}");
-            if (m_TriggerInitialWorkplaceUpdate)
-            {
-                UpdateWorkplace(true); // Reset mode
-                m_TriggerInitialWorkplaceUpdate = false;
-            }
-            else
-            {
-                UpdateWorkplace(false); // Standard update
-            }
-        }
-
-        private void UpdateWorkplace(bool reset)
-        {
-            var activeQuery = reset ? m_ResetWorkplaceJobQuery : m_UpdateWorkplaceJobQuery;
-            if (activeQuery.IsEmptyIgnoreFilter)
+            if (Mod.m_Setting.disable_workplace_calculations)
                 return;
 
-            if (reset)
+            // Initialize synchronously, like WarehouseUpdateSystem. Several simulation
+            // iterations can run before ECB playback; restoration needs the cache now.
+            if (!m_InitializeWorkplaceQuery.IsEmptyIgnoreFilter)
             {
-                activeQuery.ResetFilter(); // include all entities
-            }
-            else
-            {
-                activeQuery.SetChangedVersionFilter(typeof(WorkProvider));
+                Dependency.Complete();
+                using var companies = m_InitializeWorkplaceQuery.ToEntityArray(Allocator.Temp);
+                foreach (var company in companies)
+                    EntityManager.AddComponentData(company, new RealisticWorkplaceData());
             }
 
-            UpdateWorkplaceJob updateZonableWorkplace = new UpdateWorkplaceJob
+            if (m_UpdateWorkplaceJobQuery.IsEmptyIgnoreFilter)
+                return;
+
+            // Scan marked companies too. Provider-only change filtering misses settings,
+            // geometry, property moves, and removal of an ABC override.
+            var job = new UpdateWorkplaceJob
             {
 #if RWH_ABC_DIAGNOSTICS
                 Diagnostic = World.GetOrCreateSystemManaged<ABCDiagnosticSystem>().GetWriter(),
 #endif
-                ecb = m_EndFrameBarrier.CreateCommandBuffer().AsParallelWriter(),
                 EntityTypeHandle = SystemAPI.GetEntityTypeHandle(),
                 PrefabRefHandle = SystemAPI.GetComponentTypeHandle<PrefabRef>(true),
                 PropertyRenterHandle = SystemAPI.GetComponentTypeHandle<PropertyRenter>(true),
                 CompanyDataHandle = SystemAPI.GetComponentTypeHandle<CompanyData>(true),
-                ServiceCompanyDataLookup = SystemAPI.GetComponentLookup<ServiceCompanyData>(true),
                 IndustrialProcessDataLookup = SystemAPI.GetComponentLookup<IndustrialProcessData>(true),
-                WorkplaceDataLookup = SystemAPI.GetComponentLookup<WorkplaceData>(true),
                 SpawnableBuildingDataLookup = SystemAPI.GetComponentLookup<SpawnableBuildingData>(true),
                 ZoneDataLookup = SystemAPI.GetComponentLookup<ZoneData>(true),
                 WorkProviderHandle = SystemAPI.GetComponentTypeHandle<WorkProvider>(false),
+                RealisticWorkplaceDataHandle = SystemAPI.GetComponentTypeHandle<RealisticWorkplaceData>(false),
                 PrefabRefLookup = SystemAPI.GetComponentLookup<PrefabRef>(true),
                 PrefabSubMeshesLookup = SystemAPI.GetBufferLookup<SubMesh>(true),
                 meshDataLookup = SystemAPI.GetComponentLookup<MeshData>(true),
                 BuildingPropertyDataLookup = SystemAPI.GetComponentLookup<BuildingPropertyData>(true),
                 ExtractorCompanyDataLookup = SystemAPI.GetComponentLookup<ExtractorCompanyData>(true),
-                RealisticWorkplaceDataLookup = SystemAPI.GetComponentLookup<RealisticWorkplaceData>(true),
                 StorageCompanyLookup = SystemAPI.GetComponentLookup<Game.Companies.StorageCompany>(true),
-                UffLookup = SystemAPI.GetComponentLookup<RealisticWorkplacesAndHouseholds.Components.UsableFootprintFactor>(true),
-                ABCWorkplaceOverrideLookup = SystemAPI.GetComponentLookup<RealisticWorkplacesAndHouseholds.Components.ABCWorkplaceOverride>(true),
-                reset = reset,
+                UffLookup = SystemAPI.GetComponentLookup<UsableFootprintFactor>(true),
+                ABCWorkplaceOverrideLookup = SystemAPI.GetComponentLookup<ABCWorkplaceOverride>(true),
+                reset = m_TriggerInitialWorkplaceUpdate,
                 commercial_sqm_per_employee = Mod.m_Setting.commercial_sqm_per_worker,
                 office_sqm_per_employee = Mod.m_Setting.office_sqm_per_worker,
                 commercial_avg_floor_height = Mod.m_Setting.commercial_avg_floor_height,
@@ -137,17 +115,11 @@ namespace RealisticWorkplacesAndHouseholds.Systems
                 office_height_threshold = Mod.m_Setting.office_height_base,
                 commercial_sqm_per_worker_rec_entertainment = Mod.m_Setting.commercial_sqm_per_worker_rec_entertainment,
             };
-
-            this.Dependency = updateZonableWorkplace.ScheduleParallel(activeQuery, this.Dependency);
-            m_EndFrameBarrier.AddJobHandleForProducer(this.Dependency);
+            Dependency = job.ScheduleParallel(m_UpdateWorkplaceJobQuery, Dependency);
+            m_TriggerInitialWorkplaceUpdate = false;
 #if RWH_ABC_DIAGNOSTICS
-            World.GetOrCreateSystemManaged<ABCDiagnosticSystem>().AddProducer(this.Dependency);
+            World.GetOrCreateSystemManaged<ABCDiagnosticSystem>().AddProducer(Dependency);
 #endif
-        }
-
-        protected override void OnDestroy()
-        {
-            base.OnDestroy();
         }
     }
 }

@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+<PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>disable</Nullable></PropertyGroup>
+<ItemGroup>
+<Compile Include="../../RWH/BuildingUtils.cs" Link="Production/BuildingUtils.cs" />
+<Compile Include="../../RWH/Jobs/UpdateCityServicesWorkplaceJob.cs" Link="Production/UpdateCityServicesWorkplaceJob.cs" />
+<Compile Include="../../RWH/Jobs/UpdateCityServicesWorkproviderJob.cs" Link="Production/UpdateCityServicesWorkproviderJob.cs" />
+<Compile Include="../../RWH/Systems/CityServicesWorkproviderUpdateSystem.cs" Link="Production/CityServicesWorkproviderUpdateSystem.cs" />
+<Compile Include="../../RWH/Components/UsableFootprintFactor.cs" Link="Production/UsableFootprintFactor.cs" />
+<Compile Include="../../RWH/Components/ABCWorkplaceOverride.cs" Link="Production/ABCWorkplaceOverride.cs" />
+</ItemGroup></Project>

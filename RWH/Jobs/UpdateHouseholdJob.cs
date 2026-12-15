@@ -84,6 +84,8 @@ namespace RealisticWorkplacesAndHouseholds.Jobs
         [ReadOnly]
         public float global_reduction;
         [ReadOnly]
+        public int residential_footprint_max_reduction;
+        [ReadOnly]
         public int sqm_per_apartment_lowdensity;
         [ReadOnly]
         public bool enable_rh_apt_per_floor;
@@ -177,9 +179,8 @@ namespace RealisticWorkplacesAndHouseholds.Jobs
                             }
 
                             var dimensions = BuildingUtils.GetBuildingDimensions(subMeshes, meshDataLookup);
-                            var size = BuildingUtils.GetBuildingSize(dimensions);
-                            // Some meshes reach into neighbouring lots: never count more floor than the lot.
-                            size.xz = math.min(size.xz, (float2)buildingData.m_LotSize * 8f);
+                            var transformedBounds = ResidentialGeometry.GetTransformedBounds(subMeshes, meshDataLookup, out bool hasTransform);
+                            var size = ResidentialGeometry.ClipToLot(dimensions, transformedBounds, buildingData.m_LotSize, hasTransform);
                             float width = size.x;
                             float length = size.z;
                             float height = size.y;
@@ -190,9 +191,14 @@ namespace RealisticWorkplacesAndHouseholds.Jobs
                             int original_households = property.m_ResidentialProperties;
                             bool isLowRent = group.m_AmbienceType == GroupAmbienceType.ResidentialLowRent;
                             bool isLowDensityZone = group.m_AmbienceType == GroupAmbienceType.ResidentialLow;
+                            bool isApartmentZone = group.m_AmbienceType == GroupAmbienceType.ResidentialMedium ||
+                                group.m_AmbienceType == GroupAmbienceType.ResidentialHigh ||
+                                group.m_AmbienceType == GroupAmbienceType.ResidentialMixed || isLowRent;
                             float residentialApartmentArea = isLowRent ? sqm_per_apartment_lowrent : sqm_per_apartment;
 
-                            uff = Math.Max(uff, 0.75f);
+                            // Sub-areas describe outdoor surfaces/navigation as well as
+                            // building envelopes, so bound their heuristic floor-area penalty.
+                            uff = ResidentialGeometry.LimitFootprint(uff, residential_footprint_max_reduction);
                             width *= (float)Math.Sqrt(uff);
                             length *= (float)Math.Sqrt(uff);
 
@@ -206,6 +212,7 @@ namespace RealisticWorkplacesAndHouseholds.Jobs
                             {
                                 isRowHome = false;
                                 isLowDensityZone = false;
+                                isApartmentZone = true;
                             }
 
                             bool isDetachedLowDensity = isLowDensityZone && !isRowHome &&
@@ -222,10 +229,6 @@ namespace RealisticWorkplacesAndHouseholds.Jobs
                                     height += residential_avg_floor_height;
                                 }
 
-                                uff = Math.Max(uff, 0.8f);
-                                width *= (float)Math.Sqrt(uff);
-                                length *= (float)Math.Sqrt(uff);
-
                                 float rowhome_area = residentialApartmentArea * (1 + hallway_pct);
                                 if (enable_rh_apt_per_floor)
                                 {
@@ -237,7 +240,8 @@ namespace RealisticWorkplacesAndHouseholds.Jobs
                             } else
                             {
                                 //Checking for single family homes
-                                if(!single_family || property.m_ResidentialProperties > 1)
+                                if (ResidentialGeometry.ShouldRecalculate(single_family, property.m_ResidentialProperties,
+                                    !isApartmentZone && !isRowHome, property.m_AllowedSold != Resource.NoResource))
                                 {
                                     int floorOffset = 0;
                                     //Adding hallway area to apt area

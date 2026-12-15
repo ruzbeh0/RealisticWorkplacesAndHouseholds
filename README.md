@@ -12,7 +12,13 @@ This keeps building capacity behavior more consistent across different asset typ
 - Allows per-asset-pack density tuning and CSV persistence.
 - Exports building statistics for analysis.
 - Zoned warehouses use one floor of usable footprint for staffing, with periodic capacity checks and immediate repair of missing workplace components.
+- Zoned company workplaces retain their calculated capacity after vanilla staffing updates. Targets are stored per company; shared company prefab capacities and production workloads are left unchanged.
+- Staffed city services retain at least one job after reductions. Existing service
+  capacities use vanilla upgrade and school rules, preserve employee lists, and
+  retain deliberately unstaffed assets and ABC overrides.
 - The 1.5 m residential roof allowance applies only to detached, low-density houses; row homes, apartments, and mixed-use buildings retain their full measured height.
+- Residential lot clipping respects rotated meshes that fit their lots, and medium-density buildings can recover from a temporary one-household capacity.
+- Courtyard and irregular-footprint estimates use validated polygon ranges. Their floor-area reduction is limited to 5% by default across households, workplaces, and services; rowhomes apply this factor once.
 
 ## Building types covered
 
@@ -67,6 +73,13 @@ This keeps building capacity behavior more consistent across different asset typ
 ## Behavior in existing cities
 
 Changing settings in an existing save can increase or decrease capacities. In cases where capacity drops, residents may relocate and population/employment can temporarily fluctuate until the simulation stabilizes.
+
+With workplace calculations enabled, zoned companies keep their geometry-based job
+capacity, including when vanilla would reduce staffing for profit or demand reasons.
+This keeps the available capacity stable; the game's normal hiring, education and
+commute checks still determine which positions are filled.
+
+Under **Other**, **Maximum Footprint Area Reduction** controls the optional courtyard/irregular-footprint correction (0–25%, default 5%). Set it to 0 to disable that area correction, then reload the city. The percentage limits estimated floor area, not the final change in households, jobs, or population.
 
 ## Known notes
 
