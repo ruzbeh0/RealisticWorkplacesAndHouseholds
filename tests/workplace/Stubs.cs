@@ -78,6 +78,7 @@ namespace Unity.Entities
         public static ComponentType ReadOnly<T>() => new(typeof(T));
         public static ComponentType ReadWrite<T>() => new(typeof(T));
         public static ComponentType Exclude<T>() => new(typeof(T));
+        public static ComponentType Exclude(Type type) => new(type);
     }
     public class EntityQueryDesc
     {
@@ -330,3 +331,6 @@ namespace Game.Economy
 namespace Game.Zones { public enum AreaType { Residential, Commercial, Industrial } }
 namespace Mono.Cecil { }
 namespace Unity.Entities.UniversalDelegates { }
+
+// Stand-in for Change Company's component; RWH finds it by name at runtime.
+namespace ChangeCompany { public struct WorkplacesOverride { public int Value; } }

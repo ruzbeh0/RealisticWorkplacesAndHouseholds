@@ -23,6 +23,12 @@ namespace RealisticWorkplacesAndHouseholds.Systems
         protected override void OnCreate()
         {
             base.OnCreate();
+            CreateQueries();
+            RequireAnyForUpdate(m_InitializeWorkplaceQuery, m_UpdateWorkplaceJobQuery);
+        }
+
+        private void CreateQueries()
+        {
             m_UpdateWorkplaceJobQuery = GetEntityQuery(new UpdateWorkplaceJobQuery().Query);
             m_InitializeWorkplaceQuery = GetEntityQuery(new EntityQueryDesc
             {
@@ -33,21 +39,22 @@ namespace RealisticWorkplacesAndHouseholds.Systems
                     ComponentType.ReadOnly<PropertyRenter>(),
                     ComponentType.ReadOnly<WorkProvider>(),
                 },
-                None = new[]
-                {
+                None =
+                [
                     ComponentType.Exclude<RealisticWorkplaceData>(),
                     ComponentType.Exclude<Game.Companies.StorageCompany>(),
                     ComponentType.Exclude<Game.Companies.ExtractorCompany>(),
                     ComponentType.Exclude<Deleted>(),
                     ComponentType.Exclude<Temp>(),
-                }
+                    .. ChangeCompanyCompat.Exclusions(),
+                ]
             });
-            RequireAnyForUpdate(m_InitializeWorkplaceQuery, m_UpdateWorkplaceJobQuery);
         }
 
         protected override void OnGameLoadingComplete(Colossal.Serialization.Entities.Purpose purpose, GameMode mode)
         {
             base.OnGameLoadingComplete(purpose, mode);
+            CreateQueries();
             m_TriggerInitialWorkplaceUpdate = true;
         }
 

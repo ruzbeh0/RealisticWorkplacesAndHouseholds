@@ -22,6 +22,12 @@ namespace RealisticWorkplacesAndHouseholds.Systems
             RequireForUpdate(m_WorkplaceQuery);
         }
 
+        protected override void OnGameLoadingComplete(Colossal.Serialization.Entities.Purpose purpose, GameMode mode)
+        {
+            base.OnGameLoadingComplete(purpose, mode);
+            m_WorkplaceQuery = GetEntityQuery(new UpdateWorkplaceJobQuery().Query);
+        }
+
         // Run at the end of every simulation iteration, including multiple iterations
         // within one frame. The next WorkProvider pass must see the restored capacity.
         public override int GetUpdateInterval(SystemUpdatePhase phase) => 1;

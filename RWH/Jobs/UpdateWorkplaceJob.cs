@@ -48,7 +48,8 @@ namespace RealisticWorkplacesAndHouseholds.Jobs
                         ComponentType.Exclude<Game.Companies.StorageCompany>(),
                         ComponentType.Exclude<Game.Companies.ExtractorCompany>(),
                         ComponentType.Exclude<Deleted>(),
-                        ComponentType.Exclude<Temp>()
+                        ComponentType.Exclude<Temp>(),
+                        .. ChangeCompanyCompat.Exclusions(),
                     ],
                 },
             ];

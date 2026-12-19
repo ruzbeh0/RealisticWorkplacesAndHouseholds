@@ -23,6 +23,7 @@ internal static class Program
         Run("different buildings sharing one company prefab retain individual capacities", SharedPrefabTenants);
         Run("ABC company-prefab override is respected and removal resumes updates", CompanyOverride);
         Run("ABC building-prefab override is respected and removal resumes updates", BuildingOverride);
+        Run("Change Company workplace override is left alone and removal resumes updates", ChangeCompanyOverride);
         Run("storage companies are never handled by the workplace calculation", StorageExcluded);
         Run("deleted and temporary companies remain excluded", DeletedAndTempExcluded);
         Run("settings updates affect previously processed companies", SettingsChange);
@@ -210,6 +211,17 @@ internal static class Program
         f.SetWorkers(0); f.RestoreOnly(); f.Scan();
         Equal(0, f.Workers(), "Explicit ABC zero staffing must not be revived");
         f.Manager.RemoveComponent<ABCWorkplaceOverride>(target); f.Scan();
+        Equal(120, f.Workers(), "Removing override resumes capacity calculation");
+    }
+    private static void ChangeCompanyOverride()
+    {
+        var f = new Fixture(processed: true); f.System.LoadForTest(); f.Restore.LoadForTest();
+        f.Manager.AddComponentData(f.Company, new ChangeCompany.WorkplacesOverride { Value = 300 });
+        f.SetWorkers(300); f.Scan();
+        Equal(300, f.Workers(), "Change Company capacity must not be restored to the RWH target");
+        // Change Company's reset removes both components so RWH recalculates.
+        f.Manager.RemoveComponent<ChangeCompany.WorkplacesOverride>(f.Company);
+        f.Manager.RemoveComponent<RealisticWorkplaceData>(f.Company); f.Scan();
         Equal(120, f.Workers(), "Removing override resumes capacity calculation");
     }
     private static void StorageExcluded()
