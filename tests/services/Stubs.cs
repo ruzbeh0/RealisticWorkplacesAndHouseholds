@@ -248,6 +248,11 @@ namespace Game.Buildings
     public struct Employee { public Entity m_Worker; }
     public struct CargoTransportStation { }
 }
+namespace Game.Agents
+{
+    public enum LeisureType { CityPark, CityBeach, Attractions, CityPark2, Zoo, NatureReserve, AmusementPark, Amenities }
+}
+
 namespace Game.Prefabs
 {
     public struct ServiceCompanyData { public int m_WorkPerUnit; }
@@ -384,6 +389,7 @@ namespace Game.Prefabs
     public struct CargoTransportStationData { }
     public struct TelecomFacilityData { }
     public struct ParkData { }
+    public struct LeisureProviderData { public Game.Agents.LeisureType m_LeisureType; }
     public struct ParkingFacilityData { }
     public struct WelfareOfficeData { }
     public struct SolarPoweredData { }

@@ -116,6 +116,16 @@ namespace RealisticWorkplacesAndHouseholds.Jobs
         [ReadOnly]
         public ComponentLookup<ParkData> ParkDataLookup;
         [ReadOnly]
+        public ComponentLookup<LeisureProviderData> LeisureProviders;
+        public bool vanilla_dlc_park_staffing;
+
+        // Match the four categories counted by LeisureDistrictUpdateSystem.
+        // CityPark is the ordinary park type, distinct from CityPark2.
+        internal static bool IsDistrictAttraction(Game.Agents.LeisureType type) =>
+            type == Game.Agents.LeisureType.CityPark2 || type == Game.Agents.LeisureType.Zoo ||
+            type == Game.Agents.LeisureType.NatureReserve || type == Game.Agents.LeisureType.AmusementPark;
+
+        [ReadOnly]
         public ComponentLookup<ParkingFacilityData> ParkingFacilityDataLookup;
 
         [ReadOnly]
@@ -279,7 +289,11 @@ namespace RealisticWorkplacesAndHouseholds.Jobs
                 int oldworkers = workplaceData.m_MaxWorkers;
                 int workers = oldworkers;
 
-                if (hasUsableGeometry && !disable_park && ParkDataLookup.HasComponent(entity))
+                // Only bypass the park footprint formula. Keep the existing final reduction
+                // and the separate provider pass that aggregates installed upgrades.
+                if (hasUsableGeometry && !disable_park && ParkDataLookup.HasComponent(entity) &&
+                    !(vanilla_dlc_park_staffing && LeisureProviders.TryGetComponent(entity, out var leisure) &&
+                      IsDistrictAttraction(leisure.m_LeisureType)))
                 {
                     workers = BuildingUtils.parkWorkers(width, length, height, industry_avg_floor_height, park_sqm_per_worker);
                 }

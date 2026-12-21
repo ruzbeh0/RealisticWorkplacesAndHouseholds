@@ -58,6 +58,8 @@ namespace RealisticWorkplacesAndHouseholds.Jobs
     [BurstCompile]
     public struct UpdateWorkplaceJob : IJobChunk
     {
+        public bool HasChangeCompanyOverride;
+        [ReadOnly] public DynamicComponentTypeHandle ChangeCompanyOverrideHandle;
         public EntityTypeHandle EntityTypeHandle;
         public ComponentTypeHandle<RealisticWorkplaceData> RealisticWorkplaceDataHandle;
 #if RWH_ABC_DIAGNOSTICS
@@ -161,6 +163,14 @@ namespace RealisticWorkplacesAndHouseholds.Jobs
             var propertyRenterArr = chunk.GetNativeArray(ref PropertyRenterHandle);
             var prefabRefArr = chunk.GetNativeArray(ref PrefabRefHandle);
             var realisticWorkplaceArr = chunk.GetNativeArray(ref RealisticWorkplaceDataHandle);
+
+            if (HasChangeCompanyOverride && chunk.Has(ref ChangeCompanyOverrideHandle))
+            {
+                // Retire cached targets so removal cannot restore a pre-override value.
+                for (int i = 0; i < realisticWorkplaceArr.Length; i++)
+                    ClearTarget(realisticWorkplaceArr, i);
+                return;
+            }
 
             //Mod.log.Info($"reset:{reset}, length:{workProviderArr.Length}");
             for (int i = 0; i < workProviderArr.Length; i++)

@@ -7,8 +7,9 @@ dotnet run --project tests/warehouse/WarehouseRegression.csproj --configuration 
 ```
 
 This dependency-free console harness compiles the **actual production sources**
-for `WarehouseUpdateSystem`, `UpdateWarehouseJob`, `BuildingUtils`, and the three
-warehouse components. It does not copy their algorithms or assert source text.
+for `WarehouseUpdateSystem`, `UpdateWarehouseJob`, `BuildingUtils`, the optional
+`ChangeCompanyCompatibility` resolver, and the three warehouse components.
+It does not copy their algorithms or assert source text.
 The harness stays outside the mod project and is not included in the mod DLL.
 
 `Stubs.cs` supplies a deliberately small managed entity store, query-description
@@ -42,6 +43,18 @@ The cases exercise:
   and repair-query materialization while retaining capacity updates.
 - Capacity-scan cadence: on the interval, immediately after a repair, and on
   the first update after a save loads.
+- Change Company is optional: a dynamically emitted assembly with the exact
+  component identity appears only after the no-mod cases have run. Only a
+  matching `Loaded` ModInfo activates ownership; retained disposed/unknown/error
+  assemblies, unrelated loaded assemblies, and incomplete metadata do not.
+- Explicit per-company Change Company ownership preserves capacity (including
+  zero), cooldown, serialized cache fields, and existing Employee buffers while
+  an unmarked warehouse sharing the same prefabs still calculates normally.
+- Owned missing providers, caches and Employee buffers are not bootstrapped,
+  including after deferred playback. An owned missing cache repeatedly remains
+  absent without forcing full capacity scans on every tick.
+- Removing an override resumes current settings and component repair; a fresh
+  reconstructed world with restored ownership respects it on the first update.
 
 ## Limits
 
@@ -54,7 +67,8 @@ These are portable **behavioral** tests, not native Unity ECS or Burst runtime
 tests. The test doubles do not implement native archetype transitions, change
 versions, job safety checks, dependency completion semantics, enabled masks,
 parallel workers, or Unity ECB scheduling/playback rules. Chunk grouping here
-uses property-renter presence; real ECS chunk boundaries can reduce cache reuse.
+uses complete component-type membership so optional ownership checks are uniform
+within each fake chunk; real ECS chunk boundaries can reduce cache reuse further.
 Completion counts only record calls to a fake `Complete`; geometry-read counts
 describe the linked code paths under this managed model. Query timing and
 performance are not measured, and these are not FPS measurements. Game components contain
@@ -64,3 +78,13 @@ Burst compilation still need the official mod build.
 The real game remains necessary to validate vanilla system ordering, saved cities, mod compatibility, and
 benchmark performance. The harness provides repeatable coverage of the changed
 warehouse logic without pretending to replace those checks.
+
+The emitted Change Company component is a test fixture, not the actual mod or
+its save serializer. These tests verify presence/type ownership and the linked
+resolver against managed ModManager doubles; they do not execute Change Company's
+Harmony patches, UI, or native Unity type registration. Save-like reconstruction
+is not a real save round trip. The deferred-command model cannot establish
+native UI callback versus EndFrameBarrier ordering for an override newly applied
+after a warehouse command has already been queued. Owned missing-cache candidates
+may still cause repair-query materialization/synchronization; the cadence check
+only proves they do not trigger full capacity recalculation every tick.

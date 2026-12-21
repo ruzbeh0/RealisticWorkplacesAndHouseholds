@@ -12,7 +12,9 @@ namespace RealisticWorkplacesAndHouseholds.Jobs
     [BurstCompile]
     public struct RestoreWorkplaceCapacityJob : IJobChunk
     {
-        [ReadOnly] public ComponentTypeHandle<RealisticWorkplaceData> RealisticWorkplaceDataHandle;
+        public bool HasChangeCompanyOverride;
+        [ReadOnly] public DynamicComponentTypeHandle ChangeCompanyOverrideHandle;
+        public ComponentTypeHandle<RealisticWorkplaceData> RealisticWorkplaceDataHandle;
         [ReadOnly] public ComponentTypeHandle<PrefabRef> PrefabRefHandle;
         [ReadOnly] public ComponentTypeHandle<PropertyRenter> PropertyRenterHandle;
         public ComponentTypeHandle<WorkProvider> WorkProviderHandle;
@@ -26,6 +28,20 @@ namespace RealisticWorkplacesAndHouseholds.Jobs
             bool useEnabledMask, in v128 chunkEnabledMask)
         {
             var targets = chunk.GetNativeArray(ref RealisticWorkplaceDataHandle);
+            if (HasChangeCompanyOverride && chunk.Has(ref ChangeCompanyOverrideHandle))
+            {
+                // Retire the old target even when this pass runs before the calculator.
+                for (int i = 0; i < targets.Length; i++)
+                {
+                    var target = targets[i];
+                    if (target.max_workers == 0)
+                        continue;
+                    target.max_workers = 0;
+                    targets[i] = target;
+                }
+                return;
+            }
+
             var prefabs = chunk.GetNativeArray(ref PrefabRefHandle);
             var renters = chunk.GetNativeArray(ref PropertyRenterHandle);
             var providers = chunk.GetNativeArray(ref WorkProviderHandle);

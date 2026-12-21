@@ -5,6 +5,7 @@ using Game.Companies;
 using Game.Prefabs;
 using Game.Tools;
 using RealisticWorkplacesAndHouseholds.Components;
+using RealisticWorkplacesAndHouseholds.Compatibility;
 using RealisticWorkplacesAndHouseholds.Jobs;
 using Unity.Collections;
 using Unity.Entities;
@@ -61,6 +62,8 @@ namespace RealisticWorkplacesAndHouseholds.Systems
             if (Mod.m_Setting.disable_workplace_calculations)
                 return;
 
+            bool hasChangeCompanyOverride = ChangeCompanyCompatibility.TryGetOverrideComponent(out var overrideComponent);
+
             // Initialize synchronously, like WarehouseUpdateSystem. Several simulation
             // iterations can run before ECB playback; restoration needs the cache now.
             if (!m_InitializeWorkplaceQuery.IsEmptyIgnoreFilter)
@@ -68,7 +71,10 @@ namespace RealisticWorkplacesAndHouseholds.Systems
                 Dependency.Complete();
                 using var companies = m_InitializeWorkplaceQuery.ToEntityArray(Allocator.Temp);
                 foreach (var company in companies)
-                    EntityManager.AddComponentData(company, new RealisticWorkplaceData());
+                {
+                    if (!hasChangeCompanyOverride || !EntityManager.HasComponent(company, overrideComponent))
+                        EntityManager.AddComponentData(company, new RealisticWorkplaceData());
+                }
             }
 
             if (m_UpdateWorkplaceJobQuery.IsEmptyIgnoreFilter)
@@ -78,6 +84,8 @@ namespace RealisticWorkplacesAndHouseholds.Systems
             // geometry, property moves, and removal of an ABC override.
             var job = new UpdateWorkplaceJob
             {
+                HasChangeCompanyOverride = hasChangeCompanyOverride,
+                ChangeCompanyOverrideHandle = GetDynamicComponentTypeHandle(overrideComponent),
 #if RWH_ABC_DIAGNOSTICS
                 Diagnostic = World.GetOrCreateSystemManaged<ABCDiagnosticSystem>().GetWriter(),
 #endif

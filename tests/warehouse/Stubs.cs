@@ -71,10 +71,12 @@ namespace Unity.Entities
     public readonly record struct Entity(int Id) { public static Entity Null => default; }
     public struct EntityTypeHandle { }
     public struct ComponentTypeHandle<T> { }
+    public struct DynamicComponentTypeHandle(ComponentType componentType) { public Type Type = componentType.Type; }
     public struct ComponentType(Type type)
     {
         public Type Type = type;
         public static ComponentType ReadOnly<T>() => new(typeof(T));
+        public static ComponentType ReadOnly(Type type) => new(type);
         public static ComponentType ReadWrite<T>() => new(typeof(T));
         public static ComponentType Exclude<T>() => new(typeof(T));
     }
@@ -89,6 +91,7 @@ namespace Unity.Entities
         public readonly Dictionary<Type, int> Writes = [];
         public Entity Create() { var entity = new Entity(++next); Data.Add(entity, []); return entity; }
         public bool HasComponent<T>(Entity entity) => Has(entity, typeof(T));
+        public bool HasComponent(Entity entity, ComponentType componentType) => Has(entity, componentType.Type);
         public bool HasBuffer<T>(Entity entity) => HasComponent<T>(entity);
         public bool Has(Entity entity, Type type) => Data.TryGetValue(entity, out var data) && data.ContainsKey(type);
         public T GetComponentData<T>(Entity entity) => (T)Data[entity][typeof(T)];
@@ -146,6 +149,7 @@ namespace Unity.Entities
     {
         public NativeArray<Entity> GetNativeArray(EntityTypeHandle handle) => new(entities);
         public bool Has<T>(ref ComponentTypeHandle<T> handle) => entities.Length > 0 && manager.HasComponent<T>(entities[0]);
+        public bool Has(ref DynamicComponentTypeHandle handle) => entities.Length > 0 && manager.Has(entities[0], handle.Type);
         public NativeArray<T> GetNativeArray<T>(ref ComponentTypeHandle<T> handle)
         {
             var localManager = manager;
@@ -169,7 +173,9 @@ namespace Unity.Entities
             Pending.Enqueue(() =>
             {
                 int index = 0;
-                foreach (var group in query.Entities.GroupBy(manager.HasComponent<Game.Buildings.PropertyRenter>))
+                // A presence-only optional component check is uniform only within
+                // an archetype. Keep differently marked companies in different chunks.
+                foreach (var group in query.Entities.GroupBy(e => string.Join("|", manager.Data[e].Keys.Select(t => t.AssemblyQualifiedName).OrderBy(n => n))))
                     job.Execute(new ArchetypeChunk(manager, group.ToArray()), index++, false, default);
             });
             return default;
@@ -223,11 +229,26 @@ namespace Game
         protected EntityQuery GetEntityQuery(params EntityQueryDesc[] descriptions)
         { var query = new EntityQuery(EntityManager, descriptions); Queries.Add(query); return query; }
         protected void RequireForUpdate(EntityQuery query) { required = query; }
+        protected DynamicComponentTypeHandle GetDynamicComponentTypeHandle(ComponentType componentType) => new(componentType);
         public void CreateForTest() { SystemAPI.Manager = EntityManager; OnCreate(); }
         public void UpdateForTest() { SystemAPI.Manager = EntityManager; if (required == null || !required.IsEmptyIgnoreFilter) OnUpdate(); }
         public void LoadForTest() => OnGameLoadingComplete(Colossal.Serialization.Entities.Purpose.LoadGame, GameMode.Game);
     }
 }
+namespace Colossal.IO.AssetDatabase { public class ExecutableAsset { public System.Reflection.Assembly assembly; } }
+namespace Game.Modding
+{
+    public class ModManager : List<ModManager.ModInfo>
+    {
+        public class ModInfo
+        {
+            public enum State { Unknown, Loaded, Disposed, GeneralError }
+            public State state;
+            public Colossal.IO.AssetDatabase.ExecutableAsset asset;
+        }
+    }
+}
+namespace Game.SceneFlow { public class GameManager { public static GameManager instance; public Game.Modding.ModManager modManager; } }
 namespace Game.Common { public struct Deleted { } public struct ServiceDispatch { } }
 namespace Game.Tools { public struct Temp { } }
 namespace Game.City { }

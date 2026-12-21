@@ -126,14 +126,14 @@ Additional credits:
 	<!--Link to the forum post where the mod can be discussed-->
 	<ForumLink Value="https://forum.paradoxplaza.com/forum/threads/realistic-workplaces-and-households.1699586/" />
 	<!--Version of the mod-->
-	<ModVersion Value="2.6.2" />
+	<ModVersion Value="2.6.4" />
 	<!--Recommended version of the base game to use the mod-->
 	<GameVersion Value="1.7.*" />
 	<!--Dependency for the mod, can be set multiple times-->
 	<Dependency Id="" />
 	<ChangeLog>
-* Fixed workplace and city-service capacities resetting during simulation.
-* Corrected building footprint and household calculations, with a configurable footprint correction limit (default: 5%).
+* Fixed excessive staffing and payroll costs at DLC park attractions, especially large zoo enclosures and amusement rides.
+* Added Use vanilla staffing for DLC parks under City Services > Parks. Enabled by default, it uses the original job counts for zoo, amusement park, nature reserve and DLC city park attractions. 
 	</ChangeLog>
 	<!--External link. supported types are discord, github, youtube, twitch, x, paypal, patreon-->
 	<ExternalLink Type="github" Url="https://github.com/ruzbeh0/RealisticWorkplacesAndHouseholds/" />

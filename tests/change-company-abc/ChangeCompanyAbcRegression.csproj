@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../RWH/Systems/ABCCompatibilitySystem.cs" Link="Production/ABCCompatibilitySystem.cs" />
+    <Compile Include="../../RWH/Compatibility/ChangeCompanyCompatibility.cs" Link="Production/ChangeCompanyCompatibility.cs" />
+    <Compile Include="../../RWH/Components/RealisticWorkplaceData.cs" Link="Production/RealisticWorkplaceData.cs" />
+    <Compile Include="../../RWH/Components/ABCWorkplaceOverride.cs" Link="Production/ABCWorkplaceOverride.cs" />
+    <Compile Include="../../RWH/Components/ABCHouseholdOverride.cs" Link="Production/ABCHouseholdOverride.cs" />
+  </ItemGroup>
+</Project>

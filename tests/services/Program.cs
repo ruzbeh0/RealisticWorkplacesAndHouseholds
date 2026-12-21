@@ -1,3 +1,4 @@
+using Game.Agents;
 using Game.Buildings;
 using Game.Common;
 using Game.Prefabs;
@@ -27,6 +28,35 @@ f = New(); f.Em.AddComponentData(f.Prefab, new ABCWorkplaceOverride()); f.Calcul
 Check(f.PrefabWorkers == 32 && f.Workers == 7, "ABC prefab ownership prevents calculation and provider synchronization");
 f = New(); f.SetPrefabWorkers(1); f.Calculate(1);
 Check(f.PrefabWorkers == 1, "positive staffing minimum remains one at maximum reduction");
+
+Fixture Park(LeisureType? type)
+{
+    var park = New();
+    park.Em.AddComponentData(park.Prefab, new ParkData());
+    if (type.HasValue) park.Em.AddComponentData(park.Prefab, new LeisureProviderData { m_LeisureType = type.Value });
+    return park;
+}
+foreach (var type in new[] { LeisureType.Zoo, LeisureType.CityPark2, LeisureType.AmusementPark, LeisureType.NatureReserve })
+{
+    f = Park(type); f.Calculate(0); f.Sync();
+    Check(f.PrefabWorkers == 32 && f.Workers == 32, $"{type} keeps original prefab and placed staffing");
+    f = Park(type); f.Calculate(.25f); f.Sync(); f.Sync();
+    Check(f.PrefabWorkers == 24 && f.Workers == 24, $"{type} applies global reduction once");
+    f = Park(type); f.Calculate(0, configure: job => { job.vanilla_dlc_park_staffing = false; return job; });
+    Check(f.PrefabWorkers == BuildingUtils.parkWorkers(40, 50, 30, 5, 80) && f.PrefabWorkers != 32,
+        $"{type} opt-out retains area calculation");
+}
+foreach (var type in new LeisureType?[] { null, LeisureType.CityPark, LeisureType.CityBeach, LeisureType.Attractions, LeisureType.Amenities })
+{
+    f = Park(type); f.Calculate(0);
+    Check(f.PrefabWorkers == BuildingUtils.parkWorkers(40, 50, 30, 5, 80), $"ordinary park formula preserved for {type}");
+}
+f = Park(LeisureType.Zoo); f.Calculate(0, zeroParks: true);
+Check(f.PrefabWorkers == 0, "zero staffing overrides vanilla DLC staffing");
+f = Park(LeisureType.Zoo); f.SetPrefabWorkers(0); f.Calculate(0);
+Check(f.PrefabWorkers == 0, "DLC zero-job asset stays unstaffed");
+f = Park(LeisureType.Zoo); f.Em.AddComponentData(f.Prefab, new ABCWorkplaceOverride()); f.Calculate(.25f); f.Sync();
+Check(f.PrefabWorkers == 32 && f.Workers == 7, "ABC retains ownership of DLC jobs");
 
 // A missing footprint must not convert a staffed asset into the formula's one-job floor.
 f = New(); f.Em.GetBuffer<SubMesh>(f.Prefab).Clear(); f.Em.AddComponentData(f.Prefab, new TransportDepotData());
@@ -165,7 +195,7 @@ sealed class Fixture
     {
         SystemAPI.Manager = Em;
         var commands = new EntityCommandBuffer();
-        object boxedJob = new UpdateCityServicesWorkplaceJob { global_reduction = reduction, zero_park_and_parking_workers = zeroParks, ecb = commands.AsParallelWriter(), industry_avg_floor_height = 5, depot_sqm_per_worker = 65 };
+        object boxedJob = new UpdateCityServicesWorkplaceJob { global_reduction = reduction, zero_park_and_parking_workers = zeroParks, ecb = commands.AsParallelWriter(), industry_avg_floor_height = 5, depot_sqm_per_worker = 65, park_sqm_per_worker = 80, vanilla_dlc_park_staffing = true };
         foreach (var field in typeof(UpdateCityServicesWorkplaceJob).GetFields())
             if (field.FieldType.IsGenericType && field.FieldType.GetGenericTypeDefinition() == typeof(ComponentLookup<>))
                 field.SetValue(boxedJob, Activator.CreateInstance(field.FieldType, Em));

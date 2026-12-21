@@ -11,6 +11,7 @@ This keeps building capacity behavior more consistent across different asset typ
 - Adds balance offsets for side effects (rent, upkeep, utility use, and noise).
 - Allows per-asset-pack density tuning and CSV persistence.
 - Exports building statistics for analysis.
+- **City Services → Parks → Use vanilla staffing for DLC parks** defaults to on. Zoo, amusement park, nature reserve and DLC city park attractions keep their prefab job counts. The global reduction, explicit zero staffing and ABC overrides still apply. Turn it off to use the ordinary park area formula. Reload the city after changing this setting.
 - Zoned warehouses use one floor of usable footprint for staffing, with periodic capacity checks and immediate repair of missing workplace components.
 - Zoned company workplaces retain their calculated capacity after vanilla staffing updates. Targets are stored per company; shared company prefab capacities and production workloads are left unchanged.
 - Staffed city services retain at least one job after reductions. Existing service

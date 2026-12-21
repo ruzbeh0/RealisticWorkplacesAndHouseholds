@@ -6,6 +6,7 @@
     <Nullable>disable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../RWH/Compatibility/ChangeCompanyCompatibility.cs" Link="Production/ChangeCompanyCompatibility.cs" />
     <Compile Include="../../RWH/Jobs/UpdateWarehouseJob.cs" Link="Production/UpdateWarehouseJob.cs" />
     <Compile Include="../../RWH/Systems/WarehouseUpdateSystem.cs" Link="Production/WarehouseUpdateSystem.cs" />
     <Compile Include="../../RWH/BuildingUtils.cs" Link="Production/BuildingUtils.cs" />

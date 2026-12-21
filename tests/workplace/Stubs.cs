@@ -72,10 +72,13 @@ namespace Unity.Entities
     public readonly record struct Entity(int Id) { public static Entity Null => default; }
     public struct EntityTypeHandle { }
     public struct ComponentTypeHandle<T> { }
+    public struct DynamicComponentTypeHandle(ComponentType componentType)
+    { public Type Type = componentType.Type; }
     public struct ComponentType(Type type)
     {
         public Type Type = type;
         public static ComponentType ReadOnly<T>() => new(typeof(T));
+        public static ComponentType ReadOnly(Type type) => new(type);
         public static ComponentType ReadWrite<T>() => new(typeof(T));
         public static ComponentType Exclude<T>() => new(typeof(T));
     }
@@ -90,6 +93,8 @@ namespace Unity.Entities
         public readonly Dictionary<Type, int> Writes = [];
         public Entity Create() { var entity = new Entity(++next); Data.Add(entity, []); return entity; }
         public bool HasComponent<T>(Entity entity) => Has(entity, typeof(T));
+        public bool HasComponent(Entity entity, ComponentType type) => Has(entity, type.Type);
+        public DynamicComponentTypeHandle GetDynamicComponentTypeHandle(ComponentType type) => new(type);
         public bool HasBuffer<T>(Entity entity) => HasComponent<T>(entity);
         public bool Has(Entity entity, Type type) => Data.TryGetValue(entity, out var data) && data.ContainsKey(type);
         public T GetComponentData<T>(Entity entity) => (T)Data[entity][typeof(T)];
@@ -148,6 +153,7 @@ namespace Unity.Entities
         public int Count => entities.Length;
         public NativeArray<Entity> GetNativeArray(EntityTypeHandle handle) => new(entities);
         public bool Has<T>(ref ComponentTypeHandle<T> handle) => entities.Length > 0 && manager.HasComponent<T>(entities[0]);
+        public bool Has(ref DynamicComponentTypeHandle handle) => entities.Length > 0 && manager.Has(entities[0], handle.Type);
         public NativeArray<T> GetNativeArray<T>(ref ComponentTypeHandle<T> handle)
         {
             var localManager = manager;
@@ -230,6 +236,7 @@ namespace Game
         protected virtual void OnGameLoadingComplete(Colossal.Serialization.Entities.Purpose purpose, GameMode mode) { }
         protected EntityQuery GetEntityQuery(params EntityQueryDesc[] descriptions)
         { var query = new EntityQuery(EntityManager, descriptions); Queries.Add(query); return query; }
+        protected DynamicComponentTypeHandle GetDynamicComponentTypeHandle(ComponentType type) => new(type);
         protected void RequireForUpdate(EntityQuery query) { required = [query]; }
         protected void RequireAnyForUpdate(params EntityQuery[] queries) { required = queries; }
         public void CreateForTest() { SystemAPI.Manager = EntityManager; OnCreate(); }
@@ -238,13 +245,42 @@ namespace Game
     }
 }
 namespace Game.Common { public struct Deleted { } public struct ServiceDispatch { } }
+namespace Colossal.IO.AssetDatabase
+{
+    public sealed class ExecutableAsset { public System.Reflection.Assembly assembly; }
+}
+namespace Game.Modding
+{
+    public sealed class ModManager : List<ModManager.ModInfo>
+    {
+        public sealed class ModInfo
+        {
+            public enum State { Unknown, Loaded, Disposed, GeneralError }
+            public State state;
+            public Colossal.IO.AssetDatabase.ExecutableAsset asset;
+        }
+    }
+}
+namespace Game.SceneFlow
+{
+    public sealed class GameManager
+    {
+        public static GameManager instance;
+        public Game.Modding.ModManager modManager;
+    }
+}
 namespace Game.Tools { public struct Temp { } }
 namespace Game.City { }
 namespace Game.Companies { public struct StorageCompany { } public struct ExtractorCompany { } public struct CompanyData { } }
 namespace Game.Buildings
 {
     public struct PropertyRenter { public Entity m_Property; }
-    public struct WorkProvider { public int m_MaxWorkers; public int m_EfficiencyCooldown; }
+    public struct WorkProvider
+    {
+        public int m_MaxWorkers;
+        public short m_UneducatedCooldown, m_EducatedCooldown, m_EfficiencyCooldown;
+        public Entity m_UneducatedNotificationEntity, m_EducatedNotificationEntity;
+    }
     public struct Employee { public Entity m_Worker; }
     public struct CargoTransportStation { }
 }

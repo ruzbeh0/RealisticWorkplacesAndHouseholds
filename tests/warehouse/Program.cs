@@ -10,6 +10,10 @@ using RealisticWorkplacesAndHouseholds.Systems;
 using Unity.Entities;
 using Unity.Jobs;
 using System.Reflection;
+using System.Reflection.Emit;
+using RealisticWorkplacesAndHouseholds.Compatibility;
+using Game.SceneFlow;
+using Game.Modding;
 
 // These tests execute the linked production system, job and capacity calculation.
 // Only the ECS/game API surfaces are replaced. Assertions describe behavior,
@@ -17,8 +21,10 @@ using System.Reflection;
 internal static class Program
 {
     private static int passed;
+    private static Type changeCompanyOverrideType;
     private static void Main()
     {
+        Run("optional Change Company is absent before assembly loading", ChangeCompanyAbsent);
         Run("repair query selects companies missing a component", QueryMembership);
         Run("base query exclusions", QueryExclusions);
         Run("zoned warehouse with ServiceDispatch gets workplaces", ServiceDispatchWarehouse);
@@ -35,12 +41,20 @@ internal static class Program
         Run("one-floor formula matches the design table", FormulaTable);
         Run("capacity scan runs on its interval or right after a repair", CapacityCadence);
         Run("loading a save rescans capacity on the next update", ReloadRescansCapacity);
+        Run("late loaded Change Company resolves without a hard reference", ChangeCompanyLateLoad);
+        Run("Change Company protects only marked warehouses", ChangeCompanyOwnership);
+        Run("Change Company suppresses all warehouse bootstrap writes", ChangeCompanyBootstrap);
+        Run("skipped Change Company repairs do not force every-tick capacity scans", ChangeCompanyRepairCadence);
+        Run("removing Change Company ownership resumes current calculation", ChangeCompanyRemoval);
+        Run("inactive and wrong-assembly Change Company do not suppress RWH", ChangeCompanyActivity);
+        Run("save-like fresh world retains explicit Change Company ownership", ChangeCompanyReload);
         Console.WriteLine($"PASS: {passed} warehouse behavioral regression cases.");
     }
 
     private static void Run(string name, Action test)
     {
         Mod.m_Setting = new();
+        GameManager.instance = null;
         JobHandle.Completions = 0;
         Check(JobChunkExtensions.Pending.Count == 0, "Previous test left a pending job");
         test(); passed++; Console.WriteLine($"PASS {name}");
@@ -91,6 +105,160 @@ internal static class Program
     private static void Finish(WarehouseUpdateSystem system)
     { JobChunkExtensions.Drain(); system.World.Barrier.Playback(); }
     private static int Workers(EntityManager manager, Entity entity) => manager.GetComponentData<WorkProvider>(entity).m_MaxWorkers;
+
+    private static void ChangeCompanyAbsent()
+    {
+        Check(!ChangeCompanyCompatibility.TryGetOverrideComponent(out var fallback), "Absent CC must not claim ownership");
+        Equal(typeof(RealisticWorkplaceData), fallback.Type, "Absent optional component has a valid fallback handle");
+    }
+    private static ModManager.ModInfo ActivateChangeCompany(ModManager.ModInfo.State state = ModManager.ModInfo.State.Loaded, Assembly assembly = null)
+    {
+        if (changeCompanyOverrideType == null)
+        {
+            var dynamicAssembly = AssemblyBuilder.DefineDynamicAssembly(new AssemblyName("ChangeCompany"), AssemblyBuilderAccess.Run);
+            var builder = dynamicAssembly.DefineDynamicModule("ChangeCompanyTests").DefineType(
+                "ChangeCompany.WorkplacesOverride", TypeAttributes.Public | TypeAttributes.Sealed | TypeAttributes.SequentialLayout,
+                typeof(ValueType), [typeof(IComponentData)]);
+            builder.DefineField("Value", typeof(int), FieldAttributes.Public);
+            changeCompanyOverrideType = builder.CreateType();
+        }
+        var info = new ModManager.ModInfo { state = state, asset = new Colossal.IO.AssetDatabase.ExecutableAsset { assembly = assembly ?? changeCompanyOverrideType.Assembly } };
+        GameManager.instance = new GameManager { modManager = [info] };
+        return info;
+    }
+    private static void AddChangeCompanyOverride(EntityManager manager, Entity entity, int value)
+    {
+        var marker = Activator.CreateInstance(changeCompanyOverrideType);
+        changeCompanyOverrideType.GetField("Value")!.SetValue(marker, value);
+        manager.Data[entity].Add(changeCompanyOverrideType, marker);
+    }
+    private static void ChangeCompanyLateLoad()
+    {
+        ActivateChangeCompany();
+        Check(ChangeCompanyCompatibility.TryGetOverrideComponent(out var component), "Late loaded active CC must be discovered after earlier absence");
+        Equal(changeCompanyOverrideType, component.Type, "Resolver returns the exact external company component");
+    }
+    private static void ChangeCompanyOwnership()
+    {
+        ActivateChangeCompany();
+        foreach (int manualCapacity in new[] { 0, 71, 9000 })
+        {
+            var system = NewSystem(); var manager = system.EntityManager;
+            var property = Building(manager, Prefab(manager));
+            var marked = Storage(manager, property); Initialize(manager, marked, manualCapacity);
+            var savedTarget = new RealisticWorkplaceData { max_workers = 333, version = 8, space_multiplier = 2 };
+            manager.SetComponentData(marked, savedTarget);
+            AddChangeCompanyOverride(manager, marked, manualCapacity);
+            var employee = manager.Create(); var employees = manager.GetBuffer<Employee>(marked);
+            employees.Add(new Employee { m_Worker = employee });
+            var ordinary = Storage(manager, property); Initialize(manager, ordinary, 7);
+            manager.SetComponentData(ordinary, manager.GetComponentData<PrefabRef>(marked));
+            Update(system); Finish(system);
+            Equal(manualCapacity, Workers(manager, marked), "Explicit marked capacity is not recalculated/clamped");
+            Equal(37, manager.GetComponentData<WorkProvider>(marked).m_EfficiencyCooldown, "Marked provider cooldown retained");
+            Equal(savedTarget.max_workers, manager.GetComponentData<RealisticWorkplaceData>(marked).max_workers, "Warehouse cache left untouched under ownership");
+            Equal(savedTarget.version, manager.GetComponentData<RealisticWorkplaceData>(marked).version, "Marked cache version retained");
+            Equal(savedTarget.space_multiplier, manager.GetComponentData<RealisticWorkplaceData>(marked).space_multiplier, "Marked cache multiplier retained");
+            Check(ReferenceEquals(employees, manager.GetBuffer<Employee>(marked)), "Marked employee buffer identity retained");
+            Equal(employee, employees[0].m_Worker, "Marked employee retained");
+            Equal(20, Workers(manager, ordinary), "Unmarked warehouse sharing both prefabs remains calculated");
+        }
+    }
+    private static void ChangeCompanyBootstrap()
+    {
+        ActivateChangeCompany();
+        var system = NewSystem(); var manager = system.EntityManager;
+        var property = Building(manager, Prefab(manager));
+        var absent = Storage(manager, property); AddChangeCompanyOverride(manager, absent, 71);
+        var partial = Storage(manager, property); AddChangeCompanyOverride(manager, partial, 71);
+        var employee = manager.Create(); var buffer = manager.AddBuffer<Employee>(partial); buffer.Add(new Employee { m_Worker = employee });
+        var ordinary = Storage(manager, property);
+        Update(system);
+        foreach (var marked in new[] { absent, partial })
+        {
+            Check(!manager.HasComponent<WorkProvider>(marked), "Marked missing provider must not be bootstrapped");
+            Check(!manager.HasComponent<RealisticWorkplaceData>(marked), "Marked missing cache must not be bootstrapped");
+        }
+        Check(!manager.HasBuffer<Employee>(absent), "Marked missing Employee buffer must not be added");
+        Check(ReferenceEquals(buffer, manager.GetBuffer<Employee>(partial)), "Partial marked Employee buffer must be retained");
+        Equal(employee, buffer[0].m_Worker, "Existing marked employee retained");
+        Check(manager.HasComponent<WorkProvider>(ordinary), "Unrelated missing provider still repairs synchronously");
+        Finish(system);
+        Equal(20, Workers(manager, ordinary), "Unrelated repaired capacity is calculated");
+        Check(!manager.HasComponent<WorkProvider>(absent) && !manager.HasComponent<RealisticWorkplaceData>(absent) && !manager.HasBuffer<Employee>(absent), "Playback must not introduce marked components");
+    }
+    private static void ChangeCompanyRemoval()
+    {
+        ActivateChangeCompany();
+        var system = NewSystem(); var manager = system.EntityManager;
+        var marked = Storage(manager, Building(manager, Prefab(manager))); Initialize(manager, marked, 71); AddChangeCompanyOverride(manager, marked, 71);
+        Update(system); Finish(system); Equal(71, Workers(manager, marked), "Ownership before removal");
+        Mod.m_Setting.warehouse_sqm_per_worker = 200;
+        manager.Data[marked].Remove(changeCompanyOverrideType);
+        // CC's Reset also removes the RWH cache; exercise the actual bootstrap path.
+        manager.RemoveComponent<RealisticWorkplaceData>(marked);
+        system.UpdateForTest(); Finish(system);
+        Equal(10, Workers(manager, marked), "Reset resumes current settings, not old cached capacity");
+        var missing = Storage(manager, Building(manager, Prefab(manager))); AddChangeCompanyOverride(manager, missing, 71);
+        Update(system); Finish(system); Check(!manager.HasComponent<WorkProvider>(missing), "Initially owned warehouse remains uninitialized");
+        manager.Data[missing].Remove(changeCompanyOverrideType);
+        system.UpdateForTest(); Finish(system); Equal(10, Workers(manager, missing), "Removing marker from missing-provider warehouse resumes repair");
+    }
+    private static void ChangeCompanyRepairCadence()
+    {
+        ActivateChangeCompany();
+        var system = NewSystem(); var manager = system.EntityManager;
+        var property = Building(manager, Prefab(manager));
+        var marked = Storage(manager, property); Initialize(manager, marked, 71);
+        manager.RemoveComponent<RealisticWorkplaceData>(marked); AddChangeCompanyOverride(manager, marked, 71);
+        var ordinary = Storage(manager, property); Initialize(manager, ordinary);
+        system.UpdateForTest(); Finish(system);
+        Check(!manager.HasComponent<RealisticWorkplaceData>(marked), "Owned missing cache stays absent");
+        for (int i = 1; i < CapacityInterval; i++)
+        {
+            system.UpdateForTest();
+            Equal(0, JobChunkExtensions.Pending.Count, "Skipped owned repair must not trigger full capacity scan");
+        }
+        system.UpdateForTest(); Equal(1, JobChunkExtensions.Pending.Count, "Normal warehouse scan interval remains active"); Finish(system);
+        Equal(71, Workers(manager, marked), "Owned provider unchanged across repeated skipped repair candidates");
+        Equal(20, Workers(manager, ordinary), "Ordinary warehouse still scanned normally");
+    }
+    private static void ChangeCompanyActivity()
+    {
+        foreach (var state in new[] { ModManager.ModInfo.State.Unknown, ModManager.ModInfo.State.Disposed, ModManager.ModInfo.State.GeneralError })
+        {
+            ActivateChangeCompany(state);
+            Check(!ChangeCompanyCompatibility.TryGetOverrideComponent(out _), $"{state} CC cannot own capacities");
+            var system = NewSystem(); var manager = system.EntityManager;
+            var entity = Storage(manager, Building(manager, Prefab(manager))); Initialize(manager, entity, 71); AddChangeCompanyOverride(manager, entity, 71);
+            Update(system); Finish(system); Equal(20, Workers(manager, entity), $"RWH runs normally with {state} CC assembly retained");
+        }
+        ActivateChangeCompany(assembly: typeof(Program).Assembly);
+        Check(!ChangeCompanyCompatibility.TryGetOverrideComponent(out _), "An unrelated loaded mod cannot activate cached CC type");
+        var active = ActivateChangeCompany();
+        Check(ChangeCompanyCompatibility.TryGetOverrideComponent(out _), "CC can become active again with its cached type");
+        active.state = ModManager.ModInfo.State.Disposed;
+        Check(!ChangeCompanyCompatibility.TryGetOverrideComponent(out _), "Positive type cache must not hide runtime disposal");
+        active.state = ModManager.ModInfo.State.Loaded;
+        Check(ChangeCompanyCompatibility.TryGetOverrideComponent(out _), "Loaded state resumes ownership without reloading its assembly");
+        GameManager.instance = new GameManager { modManager = [null, new ModManager.ModInfo { state = ModManager.ModInfo.State.Loaded }, new ModManager.ModInfo { state = ModManager.ModInfo.State.Loaded, asset = new() }] };
+        Check(!ChangeCompanyCompatibility.TryGetOverrideComponent(out _), "Incomplete mod metadata does not activate optional integration");
+    }
+    private static void ChangeCompanyReload()
+    {
+        ActivateChangeCompany();
+        var before = NewSystem(); var first = before.EntityManager;
+        var entity = Storage(first, Building(first, Prefab(first))); Initialize(first, entity, 71); AddChangeCompanyOverride(first, entity, 71);
+        Update(before); Finish(before);
+        var provider = first.GetComponentData<WorkProvider>(entity);
+        var cache = first.GetComponentData<RealisticWorkplaceData>(entity);
+        var after = NewSystem(); var second = after.EntityManager;
+        var restored = Storage(second, Building(second, Prefab(second))); Initialize(second, restored);
+        second.SetComponentData(restored, provider); second.SetComponentData(restored, cache); AddChangeCompanyOverride(second, restored, 71);
+        after.LoadForTest(); Update(after); Finish(after);
+        Equal(71, Workers(second, restored), "Fresh world respects restored external marker immediately");
+        Equal(cache.max_workers, second.GetComponentData<RealisticWorkplaceData>(restored).max_workers, "Fresh world does not use saved RWH cache against CC");
+    }
 
     private static void QueryMembership()
     {

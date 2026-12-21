@@ -6,7 +6,10 @@ using Game.Prefabs;
 using Game.Tools;
 using RealisticWorkplacesAndHouseholds;
 using RealisticWorkplacesAndHouseholds.Components;
+using RealisticWorkplacesAndHouseholds.Compatibility;
 using RealisticWorkplacesAndHouseholds.Systems;
+using System.Reflection;
+using System.Reflection.Emit;
 using Unity.Entities;
 
 // Execute the production system/job and calculation; only game/ECS APIs are doubled.
@@ -15,6 +18,7 @@ internal static class Program
     private static int passed, failed;
     private static void Main()
     {
+        Run("optional Change Company is absent without a hard dependency", ChangeCompanyAbsent);
         Run("processed companies remain in the normal capacity query", ProcessedQuery);
         Run("cached marked capacity repairs repeated vanilla overwrites", ReversionAfterPlayback);
         Run("new companies get their capacity cache before deferred playback", SynchronousInitialization);
@@ -46,6 +50,18 @@ internal static class Program
         Run("tiny positive geometry retains the one-worker minimum", TinyValidGeometry);
         Run("flat positive company footprints retain one-floor calculations", FlatValidGeometry);
         Run("runtime disabling stops both calculation and restoration", RuntimeDisable);
+        Run("optional Change Company discovery requires an active matching mod", ChangeCompanyDiscovery);
+        Run("manual override immediately protects an existing cache from restoration", ChangeCompanyExistingCache);
+        Run("new overridden companies are not claimed by cache initialization", ChangeCompanyNoCache);
+        Run("changed and explicit-zero manual values remain externally owned", ChangeCompanyChangedAndZero);
+        Run("manual ownership remains specific to the company entity", ChangeCompanySharedPrefabControl);
+        Run("manual ownership protects each ordinary company sector", ChangeCompanySectors);
+        Run("an external component on a prefab does not own company entities", ChangeCompanyPrefabMarker);
+        Run("bare override removal resumes current geometry after invalidation", ChangeCompanyRemoval);
+        Run("Change Company reset can remove the RWH cache before recalculation", ChangeCompanyReset);
+        Run("inactive Change Company markers do not suppress normal calculations", ChangeCompanyInactive);
+        Run("ABC and manual company ownership protect each other during removal", ChangeCompanyAndABC);
+        Run("load and settings changes preserve active manual ownership", ChangeCompanyLoadLifecycle);
         Console.WriteLine($"{passed} passed; {failed} failed workplace regression cases.");
         Environment.ExitCode = failed == 0 ? 0 : 1;
     }
@@ -53,6 +69,7 @@ internal static class Program
     private static void Run(string name, Action test)
     {
         Mod.m_Setting = new();
+        Game.SceneFlow.GameManager.instance = null;
         JobChunkExtensions.Pending.Clear();
         try { test(); passed++; Console.WriteLine($"PASS {name}"); }
         catch (Exception ex) { failed++; Console.WriteLine($"FAIL {name}: {ex.Message}"); }
@@ -112,7 +129,15 @@ internal static class Program
             Manager.AddComponentData(company, new CompanyData());
             Manager.AddComponentData(company, new PrefabRef { m_Prefab = CompanyPrefab });
             Manager.AddComponentData(company, new PropertyRenter { m_Property = property });
-            Manager.AddComponentData(company, new WorkProvider { m_MaxWorkers = workers, m_EfficiencyCooldown = 37 });
+            Manager.AddComponentData(company, new WorkProvider
+            {
+                m_MaxWorkers = workers,
+                m_EfficiencyCooldown = 37,
+                m_UneducatedCooldown = 11,
+                m_EducatedCooldown = 19,
+                m_UneducatedNotificationEntity = Property,
+                m_EducatedNotificationEntity = CompanyPrefab
+            });
             if (processed) Manager.AddComponentData(company, new RealisticWorkplaceData { max_workers = 120 });
             return company;
         }
@@ -145,6 +170,15 @@ internal static class Program
             Equal(25, Manager.GetComponentData<WorkplaceData>(CompanyPrefab).m_MaxWorkers, "Shared WorkplaceData");
             Equal(17, Manager.GetComponentData<ServiceCompanyData>(CompanyPrefab).m_WorkPerUnit, "Shared service workload");
             Equal(31, Manager.GetComponentData<IndustrialProcessData>(CompanyPrefab).m_WorkPerUnit, "Shared industrial workload");
+        }
+        public void CheckProviderFields(Entity company = default)
+        {
+            var provider = Manager.GetComponentData<WorkProvider>(company == Entity.Null ? Company : company);
+            Equal((short)37, provider.m_EfficiencyCooldown, "Efficiency cooldown preserved");
+            Equal((short)11, provider.m_UneducatedCooldown, "Uneducated cooldown preserved");
+            Equal((short)19, provider.m_EducatedCooldown, "Educated cooldown preserved");
+            Equal(Property, provider.m_UneducatedNotificationEntity, "Uneducated notification preserved");
+            Equal(CompanyPrefab, provider.m_EducatedNotificationEntity, "Educated notification preserved");
         }
     }
 
@@ -452,5 +486,237 @@ internal static class Program
         f.SetWorkers(25); f.Scan(); Equal(25, f.Workers(), "Disabled system must leave vanilla capacity alone");
         Mod.m_Setting.disable_workplace_calculations = false;
         f.Scan(); Equal(120, f.Workers(), "Re-enabling restores capacity"); f.CheckPrefabUntouched();
+    }
+
+    private static Type changeCompanyOverrideType;
+    private static Assembly changeCompanyAssembly;
+    private static void ActivateChangeCompany(Game.Modding.ModManager.ModInfo.State state = Game.Modding.ModManager.ModInfo.State.Loaded)
+    {
+        if (changeCompanyOverrideType == null)
+        {
+            // An actual optional assembly load exercises production discovery/cache invalidation.
+            // This fixture supplies the public component contract, not the RWH ownership algorithm.
+            var assembly = AssemblyBuilder.DefineDynamicAssembly(new AssemblyName("ChangeCompany"), AssemblyBuilderAccess.Run);
+            var builder = assembly.DefineDynamicModule("ChangeCompany").DefineType("ChangeCompany.WorkplacesOverride",
+                TypeAttributes.Public | TypeAttributes.Sealed | TypeAttributes.SequentialLayout, typeof(ValueType), [typeof(IComponentData)]);
+            builder.DefineField("Value", typeof(int), FieldAttributes.Public);
+            changeCompanyOverrideType = builder.CreateType();
+            changeCompanyAssembly = changeCompanyOverrideType.Assembly;
+        }
+        Game.SceneFlow.GameManager.instance = new()
+        {
+            modManager = new()
+            {
+                new()
+                {
+                    state = state,
+                    asset = new() { assembly = changeCompanyAssembly }
+                }
+            }
+        };
+    }
+    private static void ApplyManual(Fixture f, int value, Entity company = default)
+    {
+        company = company == Entity.Null ? f.Company : company;
+        var component = Activator.CreateInstance(changeCompanyOverrideType);
+        changeCompanyOverrideType.GetField("Value").SetValue(component, value);
+        f.Manager.Data[company][changeCompanyOverrideType] = component;
+        // Change Company's public Apply operation sets both the component and live provider.
+        f.SetWorkers(value, company);
+    }
+    private static void RemoveManual(Fixture f) => f.Manager.Data[f.Company].Remove(changeCompanyOverrideType);
+    private static void CheckManualUntouched(Fixture f, int expected, Action operation)
+    {
+        int providerWrites = f.Manager.Writes.GetValueOrDefault(typeof(WorkProvider));
+        operation();
+        Equal(expected, f.Workers(), "Manual capacity preserved");
+        Equal(providerWrites, f.Manager.Writes.GetValueOrDefault(typeof(WorkProvider)), "RWH does not write an owned WorkProvider");
+        f.CheckProviderFields();
+        f.CheckPrefabUntouched();
+    }
+    private static void ChangeCompanyAbsent()
+    {
+        Check(!ChangeCompanyCompatibility.TryGetOverrideComponent(out var fallback), "No optional assembly must mean no active component");
+        Equal(typeof(RealisticWorkplaceData), fallback.Type, "Absent optional type supplies a valid fallback handle");
+        var f = new Fixture(); f.Scan(); Equal(120, f.Workers(), "Unmodified behavior without Change Company");
+    }
+    private static void ChangeCompanyDiscovery()
+    {
+        ActivateChangeCompany();
+        Check(ChangeCompanyCompatibility.TryGetOverrideComponent(out var component), "Assembly loaded after a prior negative lookup is discovered");
+        Equal(changeCompanyOverrideType, component.Type, "Exact external component type resolved");
+        foreach (var state in new[] { Game.Modding.ModManager.ModInfo.State.Unknown, Game.Modding.ModManager.ModInfo.State.Disposed, Game.Modding.ModManager.ModInfo.State.GeneralError })
+        {
+            ActivateChangeCompany(state);
+            Check(!ChangeCompanyCompatibility.TryGetOverrideComponent(out var fallback), "A present but inactive mod must not own capacity");
+            Equal(typeof(RealisticWorkplaceData), fallback.Type, "Inactive optional component has a valid fallback");
+        }
+        ActivateChangeCompany();
+        Game.SceneFlow.GameManager.instance.modManager[0].asset.assembly = typeof(Program).Assembly;
+        Check(!ChangeCompanyCompatibility.TryGetOverrideComponent(out _), "Loaded mod must match the assembly defining the component");
+        Game.SceneFlow.GameManager.instance.modManager[0].asset = null;
+        Check(!ChangeCompanyCompatibility.TryGetOverrideComponent(out _), "Null mod asset is harmless");
+        Game.SceneFlow.GameManager.instance.modManager.Add(null);
+        Check(!ChangeCompanyCompatibility.TryGetOverrideComponent(out _), "Null mod metadata is harmless");
+        Game.SceneFlow.GameManager.instance.modManager = null;
+        Check(!ChangeCompanyCompatibility.TryGetOverrideComponent(out _), "Missing mod manager is harmless");
+        foreach (var malformed in new[] { "wrong namespace", "reference type", "noncomponent value type" })
+        {
+            var malformedAssembly = AssemblyBuilder.DefineDynamicAssembly(new AssemblyName("ChangeCompany"), AssemblyBuilderAccess.Run);
+            bool referenceType = malformed == "reference type";
+            var malformedBuilder = malformedAssembly.DefineDynamicModule("ChangeCompany").DefineType(
+                malformed == "wrong namespace" ? "Other.WorkplacesOverride" : "ChangeCompany.WorkplacesOverride",
+                TypeAttributes.Public | TypeAttributes.Sealed | (referenceType ? TypeAttributes.Class : TypeAttributes.SequentialLayout),
+                referenceType ? typeof(object) : typeof(ValueType),
+                malformed == "noncomponent value type" ? [] : [typeof(IComponentData)]);
+            var malformedType = malformedBuilder.CreateType();
+            ActivateChangeCompany();
+            Game.SceneFlow.GameManager.instance.modManager[0].asset.assembly = malformedType.Assembly;
+            Check(!ChangeCompanyCompatibility.TryGetOverrideComponent(out _), $"Discovery rejects {malformed}");
+        }
+        // A disposed copy of a prior assembly must not mask a different active copy.
+        var otherAssembly = AssemblyBuilder.DefineDynamicAssembly(new AssemblyName("ChangeCompany"), AssemblyBuilderAccess.Run);
+        var builder = otherAssembly.DefineDynamicModule("ChangeCompany").DefineType("ChangeCompany.WorkplacesOverride",
+            TypeAttributes.Public | TypeAttributes.Sealed | TypeAttributes.SequentialLayout, typeof(ValueType), [typeof(IComponentData)]);
+        builder.DefineField("Value", typeof(int), FieldAttributes.Public);
+        var otherType = builder.CreateType();
+        ActivateChangeCompany(Game.Modding.ModManager.ModInfo.State.Disposed);
+        Game.SceneFlow.GameManager.instance.modManager.Add(new()
+        {
+            state = Game.Modding.ModManager.ModInfo.State.Loaded,
+            asset = new() { assembly = otherType.Assembly }
+        });
+        Check(ChangeCompanyCompatibility.TryGetOverrideComponent(out var active), "A second active assembly is discoverable after a disposed copy");
+        Equal(otherType, active.Type, "Discovery follows active assembly identity rather than the first type name");
+    }
+    private static void ChangeCompanyExistingCache()
+    {
+        var f = new Fixture(); f.Scan();
+        f.Manager.SetComponentData(f.Company, new RealisticWorkplaceData { max_workers = 120, version = 7, space_multiplier = 3.5f });
+        ActivateChangeCompany(); ApplyManual(f, 231);
+        CheckManualUntouched(f, 231, () => { for (int i = 0; i < 4; i++) f.RestoreOnly(); });
+        Equal(0, f.Manager.GetComponentData<RealisticWorkplaceData>(f.Company).max_workers, "Restore-only observation retires the previous target immediately");
+        f.Manager.SetComponentData(f.Company, new RealisticWorkplaceData { max_workers = 120, version = 7, space_multiplier = 3.5f });
+        CheckManualUntouched(f, 231, () => { f.System.UpdateForTest(); JobChunkExtensions.Drain(); });
+        Equal(0, f.Manager.GetComponentData<RealisticWorkplaceData>(f.Company).max_workers, "Calculator retires the old RWH target");
+        Equal(7, f.Manager.GetComponentData<RealisticWorkplaceData>(f.Company).version, "Target retirement preserves cache version");
+        Equal(3.5f, f.Manager.GetComponentData<RealisticWorkplaceData>(f.Company).space_multiplier, "Target retirement preserves cache multiplier");
+        int cacheWrites = f.Manager.Writes.GetValueOrDefault(typeof(RealisticWorkplaceData));
+        CheckManualUntouched(f, 231, f.Scan);
+        Equal(cacheWrites, f.Manager.Writes.GetValueOrDefault(typeof(RealisticWorkplaceData)), "Cleared manual targets do not cause steady-state cache writes");
+        RemoveManual(f); Mod.m_Setting.office_sqm_per_worker = 200; f.RestoreOnly();
+        Equal(231, f.Workers(), "Removal after restore-only observation cannot resurrect the obsolete target");
+        f.Scan(); Equal(60, f.Workers(), "Removal resumes current settings after restore-only target retirement");
+    }
+    private static void ChangeCompanyNoCache()
+    {
+        ActivateChangeCompany(); var f = new Fixture(); ApplyManual(f, 81);
+        f.Manager.AddBuffer<Employee>(f.Company).Add(new Employee { m_Worker = f.Property });
+        CheckManualUntouched(f, 81, f.Scan);
+        Check(!f.Manager.HasComponent<RealisticWorkplaceData>(f.Company), "Bootstrap must not initialize an owned company");
+        Equal(1, f.Manager.GetBuffer<Employee>(f.Company).Count, "Manual company's employee buffer retained");
+    }
+    private static void ChangeCompanyChangedAndZero()
+    {
+        var f = new Fixture(); f.Scan(); ActivateChangeCompany();
+        foreach (int value in new[] { 79, 0, 511 })
+        {
+            ApplyManual(f, value);
+            CheckManualUntouched(f, value, f.RestoreOnly);
+            CheckManualUntouched(f, value, f.Scan);
+        }
+        f.SetWorkers(17);
+        CheckManualUntouched(f, 17, f.Scan);
+        // RWH yields ownership; it does not copy CC.Value or become a second CC writer.
+        Equal(511, (int)changeCompanyOverrideType.GetField("Value").GetValue(f.Manager.Data[f.Company][changeCompanyOverrideType]), "Manual component payload untouched");
+    }
+    private static void ChangeCompanySharedPrefabControl()
+    {
+        var f = new Fixture(); var other = f.CreateCompany(f.Property); f.Scan();
+        ActivateChangeCompany(); ApplyManual(f, 91); f.SetWorkers(25, other);
+        f.Scan(); Equal(91, f.Workers(), "Overridden company remains manual"); Equal(120, f.Workers(other), "Same-prefab normal company still calculates");
+        f.SetWorkers(25, other); f.RestoreOnly();
+        Equal(91, f.Workers(), "Manual company survives mixed restoration chunks"); Equal(120, f.Workers(other), "Normal company still restores");
+        f.CheckProviderFields(); f.CheckProviderFields(other); f.CheckPrefabUntouched();
+    }
+    private static void ChangeCompanySectors()
+    {
+        foreach (var sector in new[] { "office", "commercial", "industry" })
+        {
+            var f = new Fixture(office: sector == "office");
+            if (sector == "commercial")
+                f.Manager.SetComponentData(f.Zone, new ZoneData { m_AreaType = Game.Zones.AreaType.Commercial, m_MaxHeight = 20 });
+            f.Scan();
+            int originalTarget = f.Workers();
+            ActivateChangeCompany(); ApplyManual(f, 84);
+            CheckManualUntouched(f, 84, f.Scan);
+            RemoveManual(f); f.Scan(); Equal(originalTarget, f.Workers(), $"{sector} calculation resumes after manual removal");
+            Game.SceneFlow.GameManager.instance = null;
+        }
+    }
+    private static void ChangeCompanyPrefabMarker()
+    {
+        ActivateChangeCompany(); var f = new Fixture();
+        f.Manager.Data[f.CompanyPrefab][changeCompanyOverrideType] = Activator.CreateInstance(changeCompanyOverrideType);
+        f.Manager.Data[f.PropertyPrefab][changeCompanyOverrideType] = Activator.CreateInstance(changeCompanyOverrideType);
+        f.Scan(); Equal(120, f.Workers(), "Only a company entity component transfers ownership");
+        f.SetWorkers(25); f.RestoreOnly(); Equal(120, f.Workers(), "Prefab marker does not suppress restoration");
+    }
+    private static void ChangeCompanyRemoval()
+    {
+        var f = new Fixture(); f.Scan(); ActivateChangeCompany(); ApplyManual(f, 71); f.Scan();
+        Mod.m_Setting.office_sqm_per_worker = 200;
+        var property = f.Manager.Create();
+        f.Manager.AddComponentData(property, new PrefabRef { m_Prefab = f.CreatePropertyPrefab(20) });
+        f.Manager.SetComponentData(f.Company, new PropertyRenter { m_Property = property });
+        CheckManualUntouched(f, 71, f.Scan);
+        RemoveManual(f); f.RestoreOnly(); Equal(71, f.Workers(), "Retired target is not revived before recalculation");
+        f.Scan(); Equal(30, f.Workers(), "Removal calculates current property and settings");
+        f.SetWorkers(5); f.RestoreOnly(); Equal(30, f.Workers(), "New geometry target restores normally");
+        f.CheckProviderFields(); f.CheckPrefabUntouched();
+    }
+    private static void ChangeCompanyReset()
+    {
+        var f = new Fixture(processed: true); ActivateChangeCompany(); ApplyManual(f, 55);
+        RemoveManual(f); f.Manager.RemoveComponent<RealisticWorkplaceData>(f.Company); f.SetWorkers(25);
+        f.RestoreOnly(); Equal(25, f.Workers(), "CC Reset removing RWH cache cannot restore a stale target");
+        f.Scan(); Equal(120, f.Workers(), "Cache is reinitialized after CC Reset");
+        Equal(120, f.Manager.GetComponentData<RealisticWorkplaceData>(f.Company).max_workers, "Reset recovers an owned geometry target");
+    }
+    private static void ChangeCompanyInactive()
+    {
+        foreach (var state in new[] { Game.Modding.ModManager.ModInfo.State.Unknown, Game.Modding.ModManager.ModInfo.State.Disposed })
+        {
+            ActivateChangeCompany(state); var f = new Fixture(); ApplyManual(f, 0); f.Scan();
+            Equal(120, f.Workers(), "Inactive mod marker does not disable RWH");
+            f.SetWorkers(25); f.RestoreOnly(); Equal(120, f.Workers(), "Inactive mod marker does not disable restoration");
+        }
+        ActivateChangeCompany(); var loaded = new Fixture(); ApplyManual(loaded, 61); loaded.Scan();
+        Game.SceneFlow.GameManager.instance = null; loaded.Scan(); Equal(120, loaded.Workers(), "Disabling CC resumes RWH on a previously overridden company");
+    }
+    private static void ChangeCompanyAndABC()
+    {
+        foreach (bool removeManualFirst in new[] { true, false })
+        {
+            var f = new Fixture(processed: true); ActivateChangeCompany(); ApplyManual(f, 0);
+            f.Manager.AddComponentData(f.PropertyPrefab, new ABCWorkplaceOverride());
+            CheckManualUntouched(f, 0, f.Scan);
+            if (removeManualFirst) RemoveManual(f); else f.Manager.RemoveComponent<ABCWorkplaceOverride>(f.PropertyPrefab);
+            CheckManualUntouched(f, 0, f.Scan);
+            if (removeManualFirst) f.Manager.RemoveComponent<ABCWorkplaceOverride>(f.PropertyPrefab); else RemoveManual(f);
+            f.Scan(); Equal(120, f.Workers(), "Capacity resumes only after both owners relinquish it");
+        }
+    }
+    private static void ChangeCompanyLoadLifecycle()
+    {
+        var f = new Fixture(processed: true); ActivateChangeCompany(); ApplyManual(f, 83);
+        f.System.LoadForTest(); Mod.m_Setting.office_sqm_per_worker = 200;
+        CheckManualUntouched(f, 83, f.Scan);
+        Equal(0, f.Manager.GetComponentData<RealisticWorkplaceData>(f.Company).max_workers, "Load callback does not reclaim manually owned capacity");
+        Mod.m_Setting.disable_workplace_calculations = true;
+        CheckManualUntouched(f, 83, f.Scan);
+        Mod.m_Setting.disable_workplace_calculations = false;
+        CheckManualUntouched(f, 83, f.Scan);
+        RemoveManual(f); f.Scan(); Equal(60, f.Workers(), "Current settings resume after load and manual removal");
     }
 }

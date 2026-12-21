@@ -1,4 +1,5 @@
-﻿using Colossal.Serialization.Entities;
+﻿using System.Collections.Generic;
+using Colossal.Serialization.Entities;
 using Game;
 using Game.Buildings;
 using Game.Common;
@@ -22,6 +23,10 @@ namespace RealisticWorkplacesAndHouseholds.Systems
     public partial class CityServicesWorkplaceUpdateSystem : GameSystemBase
     {
         private EntityQuery m_UpdateCityServicesJobQuery;
+        private EntityQuery m_ParkPrefabs;
+        // Prefab entities may survive a city reload. Keep only the last pass's
+        // changes, so a previous area estimate cannot become the vanilla input.
+        private readonly Dictionary<Entity, (int original, int applied)> m_ParkChanges = new();
 
         EndFrameBarrier m_EndFrameBarrier;
 
@@ -35,6 +40,11 @@ namespace RealisticWorkplacesAndHouseholds.Systems
             // Job Queries
             UpdateCityServicesJobQuery UpdateCityServicesJobQuery = new();
             m_UpdateCityServicesJobQuery = GetEntityQuery(UpdateCityServicesJobQuery.Query);
+
+            m_ParkPrefabs = GetEntityQuery(ComponentType.ReadOnly<ParkData>(),
+                ComponentType.ReadOnly<LeisureProviderData>(), ComponentType.ReadOnly<WorkplaceData>(),
+                ComponentType.ReadOnly<BuildingData>(), ComponentType.ReadOnly<PrefabData>(),
+                ComponentType.ReadOnly<SubMesh>(), ComponentType.Exclude<ABCWorkplaceOverride>());
 
             RequireAnyForUpdate(
                 m_UpdateCityServicesJobQuery
@@ -55,11 +65,37 @@ namespace RealisticWorkplacesAndHouseholds.Systems
             base.OnGameLoadingComplete(purpose, mode);
 
             if (Mod.m_Setting.disable_cityservices_calculations) return;
+            var inputs = PrepareDistrictParks();
             UpdateCityServices();
             // Load callbacks run outside SystemBase's normal dependency publication.
             // Finish borrowed chunk writes before another callback can change archetypes.
             Dependency.Complete();
-            //Mod.log.Info("City Services Work Provider calculations loaded");
+            foreach (var input in inputs)
+            {
+                var applied = EntityManager.GetComponentData<WorkplaceData>(input.Key);
+                if (applied.m_MaxWorkers != input.Value)
+                    m_ParkChanges[input.Key] = (input.Value, applied.m_MaxWorkers);
+            }
+        }
+
+        private Dictionary<Entity, int> PrepareDistrictParks()
+        {
+            var inputs = new Dictionary<Entity, int>();
+            using var parks = m_ParkPrefabs.ToEntityArray(Allocator.Temp);
+            foreach (var entity in parks)
+            {
+                var type = EntityManager.GetComponentData<LeisureProviderData>(entity).m_LeisureType;
+                if (!UpdateCityServicesWorkplaceJob.IsDistrictAttraction(type)) continue;
+                var data = EntityManager.GetComponentData<WorkplaceData>(entity);
+                if (m_ParkChanges.TryGetValue(entity, out var previous) && data.m_MaxWorkers == previous.applied)
+                {
+                    data.m_MaxWorkers = previous.original;
+                    EntityManager.SetComponentData(entity, data);
+                }
+                inputs.Add(entity, data.m_MaxWorkers);
+            }
+            m_ParkChanges.Clear();
+            return inputs;
         }
 
         [Preserve]
@@ -73,6 +109,7 @@ namespace RealisticWorkplacesAndHouseholds.Systems
             base.OnDestroy();
 
         }
+
 
         private void UpdateCityServices()
         {
@@ -102,6 +139,8 @@ namespace RealisticWorkplacesAndHouseholds.Systems
                 TelecomFacilityDataLookup = SystemAPI.GetComponentLookup<TelecomFacilityData>(true),
                 SolarPoweredDataLookup = SystemAPI.GetComponentLookup<SolarPoweredData>(true),
                 ParkDataLookup = SystemAPI.GetComponentLookup<ParkData>(true),
+                LeisureProviders = SystemAPI.GetComponentLookup<LeisureProviderData>(true),
+                vanilla_dlc_park_staffing = Mod.m_Setting.vanilla_dlc_park_staffing,
                 ParkingFacilityDataLookup = SystemAPI.GetComponentLookup<ParkingFacilityData>(true),
                 meshDataLookup = SystemAPI.GetComponentLookup<MeshData>(true),
                 subMeshHandle = SystemAPI.GetBufferTypeHandle<SubMesh>(true),

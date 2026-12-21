@@ -7,6 +7,7 @@ using Game.Prefabs;
 using Game.Simulation;
 using Game.Tools;
 using RealisticWorkplacesAndHouseholds.Components;
+using RealisticWorkplacesAndHouseholds.Compatibility;
 using RealisticWorkplacesAndHouseholds.Jobs;
 using Unity.Collections;
 using Unity.Entities;
@@ -70,15 +71,18 @@ namespace RealisticWorkplacesAndHouseholds.Systems
 
         private void UpdateWarehouse()
         {
+            bool hasChangeCompanyOverride = ChangeCompanyCompatibility.TryGetOverrideComponent(out var overrideComponent);
             // Repairs must stay immediate; the full capacity scan only needs to follow them
             // or pick up setting/ABC changes, so it no longer runs on every simulation tick.
-            bool repaired = EnsureWarehouseWorkProviderTargets();
+            bool repaired = EnsureWarehouseWorkProviderTargets(hasChangeCompanyOverride, overrideComponent);
             if (!repaired && --m_TicksUntilCapacityCheck > 0)
                 return;
             m_TicksUntilCapacityCheck = kCapacityCheckInterval;
 
             UpdateWarehouseJob updateZonableWarehouse = new UpdateWarehouseJob
             {
+                HasChangeCompanyOverride = hasChangeCompanyOverride,
+                ChangeCompanyOverrideHandle = GetDynamicComponentTypeHandle(overrideComponent),
                 ecb = m_EndFrameBarrier.CreateCommandBuffer().AsParallelWriter(),
                 EntityTypeHandle = SystemAPI.GetEntityTypeHandle(),
                 PropertyRenterHandle = SystemAPI.GetComponentTypeHandle<PropertyRenter>(true),
@@ -98,7 +102,7 @@ namespace RealisticWorkplacesAndHouseholds.Systems
             m_EndFrameBarrier.AddJobHandleForProducer(this.Dependency);
         }
 
-        private bool EnsureWarehouseWorkProviderTargets()
+        private bool EnsureWarehouseWorkProviderTargets(bool hasChangeCompanyOverride, ComponentType overrideComponent)
         {
             // This query has no change/shared filters. The empty check needs no
             // dependency completion or entity-array allocation in the common case.
@@ -111,10 +115,16 @@ namespace RealisticWorkplacesAndHouseholds.Systems
 
             // Every candidate is missing a component, so each one leaves the query here.
             using var storageEntities = m_RepairWarehouseQuery.ToEntityArray(Allocator.Temp);
+            bool repaired = false;
             foreach (var storageEntity in storageEntities)
+            {
+                if (hasChangeCompanyOverride && EntityManager.HasComponent(storageEntity, overrideComponent))
+                    continue;
                 EnsureTargetComponents(storageEntity);
+                repaired = true;
+            }
 
-            return true;
+            return repaired;
         }
 
         private void EnsureTargetComponents(Entity entity)

@@ -7,6 +7,7 @@ using Game.SceneFlow;
 using Game.Simulation;
 using Game.Tools;
 using RealisticWorkplacesAndHouseholds.Components;
+using RealisticWorkplacesAndHouseholds.Compatibility;
 using System;
 using System.Collections;
 using System.Reflection;
@@ -508,11 +509,14 @@ namespace RealisticWorkplacesAndHouseholds.Systems
 
         private void ApplyWorkProviderOverride(Entity targetPrefab, int maxWorkers)
         {
+            bool hasChangeCompanyOverride = ChangeCompanyCompatibility.TryGetOverrideComponent(out var overrideComponent);
             using var providers = _workProviderQuery.ToEntityArray(Allocator.Temp);
 
             for (int i = 0; i < providers.Length; i++)
             {
                 Entity providerEntity = providers[i];
+                if (hasChangeCompanyOverride && EntityManager.HasComponent(providerEntity, overrideComponent))
+                    continue;
                 if (!IsWorkProviderForPrefab(providerEntity, targetPrefab))
                     continue;
 

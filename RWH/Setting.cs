@@ -109,6 +109,7 @@ namespace RealisticWorkplacesAndHouseholds
             warehouse_sqm_per_worker = 300;
             powerplant_sqm_per_worker = 200;
             park_sqm_per_worker = 80;
+            vanilla_dlc_park_staffing = true;
             postoffice_sqm_per_worker = 46;
             transit_station_sqm_per_worker = 40;
             admin_sqm_per_worker = 25;
@@ -530,6 +531,10 @@ namespace RealisticWorkplacesAndHouseholds
         public int park_sqm_per_worker { get; set; }
 
         [SettingsUISection(CityServicesSection, ParkGroup)]
+        [SettingsUIDisableByCondition(typeof(Setting), nameof(disable_park))]
+        public bool vanilla_dlc_park_staffing { get; set; } = true;
+
+        [SettingsUISection(CityServicesSection, ParkGroup)]
         public bool zero_park_and_parking_workers { get; set; } = false;
 
         [SettingsUISection(CityServicesSection, PowerPlantGroup)]
@@ -927,6 +932,8 @@ namespace RealisticWorkplacesAndHouseholds
                 { m_Setting.GetOptionLabelLocaleID(nameof(Setting.warehouse_sqm_per_worker)), "Warehouse Square Meters per Worker" },
                 { m_Setting.GetOptionDescLocaleID(nameof(Setting.warehouse_sqm_per_worker)), $"Number of warehouse square meters per worker. Higher numbers will decrease the number of warehouse workers. (Default: 300)" },
                 { m_Setting.GetOptionLabelLocaleID(nameof(Setting.park_sqm_per_worker)), "Square Meters per Worker" },
+                { m_Setting.GetOptionLabelLocaleID(nameof(Setting.vanilla_dlc_park_staffing)), "Use vanilla staffing for DLC parks" },
+                { m_Setting.GetOptionDescLocaleID(nameof(Setting.vanilla_dlc_park_staffing)), "Use the original job counts for zoo, amusement park, nature reserve and DLC city park attractions. Global reduction and zero staffing still apply. Reload the city to apply." },
                 { m_Setting.GetOptionDescLocaleID(nameof(Setting.park_sqm_per_worker)), $"Number of square meters per worker. Higher numbers will decrease the number of workers. (Default: 80)" },
                 { m_Setting.GetOptionLabelLocaleID(nameof(Setting.powerplant_sqm_per_worker)), "Square Meters per Worker" },
                 { m_Setting.GetOptionDescLocaleID(nameof(Setting.powerplant_sqm_per_worker)), $"Number of square meters per worker. Higher numbers will decrease the number of workers. (Default: 200)" },
@@ -1233,6 +1240,8 @@ namespace RealisticWorkplacesAndHouseholds
                 { m_Setting.GetOptionLabelLocaleID(nameof(Setting.warehouse_sqm_per_worker)), "Armazéns: metros quadrados por trabalhador" },
                 { m_Setting.GetOptionDescLocaleID(nameof(Setting.warehouse_sqm_per_worker)), $"Número de metros quadrados de armazém por trabalhador. Números maiores diminuirão o número de trabalhadores em armazéns. (Padrão: 300)" },
                 { m_Setting.GetOptionLabelLocaleID(nameof(Setting.park_sqm_per_worker)), "Metros quadrados por trabalhador" },
+                { m_Setting.GetOptionLabelLocaleID(nameof(Setting.vanilla_dlc_park_staffing)), "Usar funcionários originais nos parques do DLC" },
+                { m_Setting.GetOptionDescLocaleID(nameof(Setting.vanilla_dlc_park_staffing)), "Usa as vagas de trabalho originais das atrações de zoológicos, parques de diversões, reservas naturais e parques urbanos do DLC. A redução global e a opção de zerar funcionários ainda se aplicam. Recarregue a cidade para aplicar." },
                 { m_Setting.GetOptionDescLocaleID(nameof(Setting.park_sqm_per_worker)), $"Número de metros quadrados por trabalhador. Números maiores diminuirão o número de trabalhadores. (Padrão: 80)" },
                 { m_Setting.GetOptionLabelLocaleID(nameof(Setting.powerplant_sqm_per_worker)), "Metros quadrados por trabalhador" },
                 { m_Setting.GetOptionDescLocaleID(nameof(Setting.powerplant_sqm_per_worker)), $"Número de metros quadrados por trabalhador. Números maiores diminuirão o número de trabalhadores. (Padrão: 200)" },

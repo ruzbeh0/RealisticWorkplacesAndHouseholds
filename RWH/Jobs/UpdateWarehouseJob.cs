@@ -50,6 +50,8 @@ namespace RealisticWorkplacesAndHouseholds.Jobs
     [BurstCompile]
     public struct UpdateWarehouseJob : IJobChunk
     {
+        public bool HasChangeCompanyOverride;
+        [ReadOnly] public DynamicComponentTypeHandle ChangeCompanyOverrideHandle;
         public const int MinWorkers = 1;
 
         public EntityTypeHandle EntityTypeHandle;
@@ -79,6 +81,9 @@ namespace RealisticWorkplacesAndHouseholds.Jobs
     bool useEnabledMask,
     in v128 chunkEnabledMask)
         {
+            if (HasChangeCompanyOverride && chunk.Has(ref ChangeCompanyOverrideHandle))
+                return;
+
             NativeArray<Entity> entities = chunk.GetNativeArray(EntityTypeHandle);
             bool hasPropertyRenter = chunk.Has(ref PropertyRenterHandle);
             NativeArray<PropertyRenter> propertyRenters = hasPropertyRenter

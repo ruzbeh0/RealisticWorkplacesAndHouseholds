@@ -3,6 +3,7 @@ using Game.Buildings;
 using Game.Companies;
 using Game.Prefabs;
 using RealisticWorkplacesAndHouseholds.Components;
+using RealisticWorkplacesAndHouseholds.Compatibility;
 using RealisticWorkplacesAndHouseholds.Jobs;
 using Unity.Entities;
 using Unity.Jobs;
@@ -32,9 +33,13 @@ namespace RealisticWorkplacesAndHouseholds.Systems
             if (Mod.m_Setting.disable_workplace_calculations)
                 return;
 
+            bool hasChangeCompanyOverride = ChangeCompanyCompatibility.TryGetOverrideComponent(out var overrideComponent);
+
             var job = new RestoreWorkplaceCapacityJob
             {
-                RealisticWorkplaceDataHandle = SystemAPI.GetComponentTypeHandle<RealisticWorkplaceData>(true),
+                HasChangeCompanyOverride = hasChangeCompanyOverride,
+                ChangeCompanyOverrideHandle = GetDynamicComponentTypeHandle(overrideComponent),
+                RealisticWorkplaceDataHandle = SystemAPI.GetComponentTypeHandle<RealisticWorkplaceData>(false),
                 PrefabRefHandle = SystemAPI.GetComponentTypeHandle<PrefabRef>(true),
                 PropertyRenterHandle = SystemAPI.GetComponentTypeHandle<PropertyRenter>(true),
                 WorkProviderHandle = SystemAPI.GetComponentTypeHandle<WorkProvider>(false),
